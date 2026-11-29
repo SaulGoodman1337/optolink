@@ -174,6 +174,13 @@ journalctl -u optolink-mag-tpms -n 50 --no-pager
 optolink-mag-tpms --self-test
 ```
 
+Abgleich-Assistent (siehe [home-assistant.md](home-assistant.md#9c-abgleich-assistent-hydraulischer-abgleich)):
+
+```bash
+journalctl -u optolink-abgleich -n 50 --no-pager
+optolink-abgleich --self-test
+```
+
 ### Therme nicht erreichbar (Link-Recovery)
 
 Der Splitter schreibt sein eigenes Log nach
