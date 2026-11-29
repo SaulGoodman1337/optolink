@@ -324,6 +324,43 @@ Vordruck prüfen: Kappenventil unter dem MAG schließen, MAG-Wasserseite
 drucklos machen, dann zeigt die Kappe den echten Vordruck. Faustwert:
 statische Höhe in m / 10 + 0,2 bar; Fülldruck kalt etwa 0,3 bar darüber.
 
+## 9c. Abgleich-Assistent (hydraulischer Abgleich)
+
+Hilft beim hydraulischen Abgleich über die Voreinstellringe der Thermostatventile.
+Die Ringe dreht man von Hand; der Dienst `optolink-abgleich` sagt je Heizkörper,
+ob der Ring eine Stufe höher (**+1**), kleiner (**−1**) oder so bleiben soll (**OK**).
+
+Datenquellen (nur lesend, aus der Home-Assistant-Historie, Fenster 48 h):
+
+- Ventilöffnung der smarten Thermostate (`sensor.<raum>_ventil_offnungsgrad`)
+- Soll und Ist (Climate-Entity, optional ein Wandsensor als Ist)
+- Heizkreispumpe `binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang`:
+  nur Zeit mit laufender Pumpe zählt.
+
+Kennzahlen je Heizkörper (Gerät „Hydraulischer Abgleich“): Ventil Mittel, Anteil
+ganz offen (≥ 90 %), Ist − Soll, Zeit > 0,5 K unter Soll, Aufheizrate, ausgewertete
+Heizstunden, Empfehlung + Begründung. Regeln:
+
+| Empfehlung | Bedingung (mind. 12 Heizstunden) |
+|---|---|
+| +1 | Ventil ≥ 50 % der Zeit ganz offen **und** ≥ 25 % der Zeit unter Soll, oder Ventil Ø ≥ 75 % und ≥ 15 % unter Soll |
+| −1 | Ventil Ø ≤ 20 % und höchstens 5 % der Zeit unter Soll |
+| OK | sonst |
+
+Thermostate mit Soll ≥ 28 °C (zwangsweise offen) werden gegen den aktuellen
+Raumsoll der Therme bewertet, nur über die Temperatur. `sensor.abgleich_gesamt_status`
+meldet *Heizkurve zu niedrig* (≥ 60 % der Räume +1) bzw. *Heizkurve kann runter*
+(alle Ventile Ø < 50 %), dann zuerst die Heizkurve anpassen.
+
+Je Heizkörper gibt es `number.abgleich_<id>_voreinstellung`: aktuelle Ringstufe
+eintragen. Jede Änderung startet die Auswertung dieses Heizkörpers neu, damit jede
+±1-Stufe für sich beurteilt wird. Dashboard-Ansicht **Abgleich**.
+
+Einrichtung: `/etc/optolink/abgleich.json` (Vorlage
+`config/optolink-splitter/abgleich.example.json`) anlegen, dann `update`.
+Ohne Datei bleibt der Dienst aus. Prüfen ohne MQTT:
+`sudo OPTOLINK_ABGLEICH_CONFIG=/etc/optolink/abgleich.json CREDENTIALS_DIRECTORY=/etc/optolink optolink-abgleich --once`.
+
 ## 10. Dashboard
 
 Die vollständige Dashboard-Konfiguration liegt in:
