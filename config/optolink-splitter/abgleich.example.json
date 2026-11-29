@@ -1,0 +1,30 @@
+{
+  "rooms": [
+    {"id": "wohnzimmer_links", "name": "Wohnzimmer links", "climate": "climate.wohnzimmer_links",
+     "valve": "sensor.wohnzimmer_links_ventil_offnungsgrad",
+     "temperature": "sensor.temperatursensorwohnzimmer_temperatur"},
+    {"id": "wohnzimmer_rechts", "name": "Wohnzimmer rechts", "climate": "climate.wohnzimmer_rechts",
+     "valve": "sensor.wohnzimmer_rechts_ventil_offnungsgrad",
+     "temperature": "sensor.temperatursensorwohnzimmer_temperatur"},
+    {"id": "flur", "name": "Flur", "climate": "climate.flur",
+     "valve": "sensor.flur_ventil_offnungsgrad", "temperature": "sensor.temperaturflur_temperature"},
+    {"id": "badezimmer", "name": "Badezimmer", "climate": "climate.badezimmer",
+     "valve": "sensor.badezimmer_ventil_offnungsgrad",
+     "temperature": "sensor.temperatur_badezimmer_temperature"},
+    {"id": "gaste_wc", "name": "Gäste-WC", "climate": "climate.gaste_wc",
+     "valve": "sensor.gaste_wc_ventil_offnungsgrad"},
+    {"id": "schlafzimmer", "name": "Schlafzimmer", "climate": "climate.schlafzimmer",
+     "valve": "sensor.schlafzimmer_ventil_offnungsgrad",
+     "temperature": "sensor.temperaturschlafzimmer_temperature"},
+    {"id": "buro", "name": "Büro", "climate": "climate.buro",
+     "valve": "sensor.buro_ventil_offnungsgrad"},
+    {"id": "dario", "name": "Dario", "climate": "climate.dario",
+     "valve": "sensor.dario_ventil_offnungsgrad", "temperature": "sensor.temperaturdario_temperature"}
+  ],
+  "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
+  "reference_setpoint": "sensor.vitodens_200_wb2a_heizkreis_m1_raumsolltemperatur_aktuell",
+  "window_hours": 48,
+  "min_hours": 12,
+  "interval_minutes": 15,
+  "force_open_c": 28
+}
