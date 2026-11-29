@@ -354,7 +354,7 @@ meldet *Heizkurve zu niedrig* (≥ 60 % der Räume +1) bzw. *Heizkurve kann runt
 
 Je Heizkörper gibt es `number.abgleich_<id>_voreinstellung`: aktuelle Ringstufe
 eintragen. Jede Änderung startet die Auswertung dieses Heizkörpers neu, damit jede
-±1-Stufe für sich beurteilt wird. Dashboard-Ansicht **Abgleich**.
+±1-Stufe für sich beurteilt wird. Dashboard-Ansicht **Abgleich** (auch einzeln als `config/optolink-splitter/homeassistant-abgleich-view.json` für eigene Dashboards).
 
 Einrichtung: `/etc/optolink/abgleich.json` (Vorlage
 `config/optolink-splitter/abgleich.example.json`) anlegen, dann `update`.
