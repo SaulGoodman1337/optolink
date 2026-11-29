@@ -5864,6 +5864,8 @@ views:
   - title: Abgleich
     path: abgleich
     icon: mdi:scale-balance
+    visible:
+    - user: 59b20b82894748e3af2445e75255dc07
     type: sections
     max_columns: 4
     sections:
