@@ -48,6 +48,12 @@ setpoint change, emergency rollback of all rooms to their start offsets if a roo
 with a raised offset sits > 1 K below target for 2 h. It writes only
 ``homematicip_local.put_paramset`` (offset) and never the boiler or setpoints.
 
+Heating schedule (AHC blueprint): per room ``"plan": "schedule.<heizplan>"`` is the schedule
+the blueprint uses (comfort when on, eco when off). Only comfort-phase samples count, starting
+``plan_settle_min`` (90) minutes after the schedule switched on, and setpoint changes right
+after a schedule switch are not treated as manual. The controller therefore never judges or
+pushes a room during night setback or warm-up.
+
 Without the offset block it is read-only towards Home Assistant and the boiler:
 it never writes a thermostat, a helper or a boiler value. Configuration ``/etc/optolink/abgleich.json``::
 
@@ -82,6 +88,7 @@ TOKEN_FILE = "/etc/optolink/ha-token"
 STATE_DIR = os.environ.get("OPTOLINK_ABGLEICH_STATE_DIR", "/var/lib/optolink-abgleich")
 STEP_S = 300
 DEFAULTS = {
+    "plan_settle_min": 90,  # minutes after the heating schedule switched on before data counts
     "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
     "reference_setpoint": "sensor.vitodens_200_wb2a_heizkreis_m1_raumsolltemperatur_aktuell",
     "window_hours": 48,
@@ -139,6 +146,17 @@ class Series:
         return pts[self._i][1]
 
 
+def _series_age(series: "Series", t: float) -> float | None:
+    """Seconds since the series last changed value at t (call after at(t), t non-decreasing)."""
+    pts = series.points
+    if not pts or t < pts[0][0]:
+        return None
+    i = series._i
+    while i > 0 and pts[i - 1][1] == pts[i][1]:
+        i -= 1
+    return t - pts[i][0]
+
+
 def series_from_history(rows: list[dict], attr: str | None = None) -> Series:
     pts = []
     for r in rows or []:
@@ -156,12 +174,22 @@ def series_from_history(rows: list[dict], attr: str | None = None) -> Series:
 
 
 def sample_room(start: float, end: float, *, active: Series, valve: Series, setpoint: Series,
-                temp: Series, reference: Series, force_open_c: float) -> list[dict]:
-    """Grid samples (only while heating) with valve, target, temp, forced flag."""
+                temp: Series, reference: Series, force_open_c: float,
+                plan: Series | None = None, plan_settle_s: float = 5400) -> list[dict]:
+    """Grid samples (only while heating) with valve, target, temp, forced flag.
+
+    With ``plan`` (the room's heating schedule from the AHC blueprint) only the comfort
+    phase counts: schedule on and at least ``plan_settle_s`` after it switched on, so the
+    warm-up after night setback does not look like an undersupplied room.
+    """
     out = []
     t = start - start % STEP_S + STEP_S
     while t <= end:
         a = active.at(t)
+        if plan is not None:
+            if plan.at(t) != "on" or (_series_age(plan, t) or 0) < plan_settle_s:
+                t += STEP_S
+                continue
         v, sp, tp, ref = _num(valve.at(t)), _num(setpoint.at(t)), _num(temp.at(t)), _num(reference.at(t))
         if a == "on" and tp is not None and sp is not None:
             forced = sp >= force_open_c
@@ -235,12 +263,23 @@ def evaluate(samples: list[dict], min_hours: float) -> dict:
     return res
 
 
-def last_change_age(series: Series, now: float) -> float | None:
-    """Hours since the value of a series last changed (None if never)."""
+def last_change_age(series: Series, now: float, plan: Series | None = None,
+                    tol_s: float = 1200) -> float | None:
+    """Hours since the value of a series last changed (None if never).
+
+    Changes within ``tol_s`` after a switch of the heating schedule ``plan`` are the plan's
+    own setpoint change (comfort/eco), not a manual one, and are ignored.
+    """
     pts = series.points
+    plan_t: list[float] = []
+    if plan is not None:
+        pp = plan.points
+        plan_t = [pp[i][0] for i in range(1, len(pp)) if pp[i][1] != pp[i - 1][1]]
     last = None
     for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
         if t1 <= now and v0 != v1:
+            if any(0 <= t1 - pt <= tol_s for pt in plan_t):
+                continue
             last = t1
     return None if last is None else (now - last) / 3600
 
@@ -642,6 +681,8 @@ class Service:
             plain.add(r["valve"])
             if r.get("temperature"):
                 plain.add(r["temperature"])
+            if r.get("plan"):
+                plain.add(r["plan"])
         hist = fetch_history(self.ha_url, token, start, end, sorted(plain), minimal=True)
         hist.update(fetch_history(self.ha_url, token, start, end,
                                   sorted({r["climate"] for r in self.rooms}), minimal=False))
@@ -651,8 +692,9 @@ class Service:
             clim = hist.get(r["climate"], [])
             temp = series_from_history(hist.get(r["temperature"], [])) if r.get("temperature") \
                 else series_from_history(clim, "current_temperature")
+            plan = series_from_history(hist.get(r["plan"], [])) if r.get("plan") else None
             samples = sample_room(
-                since, end,
+                since, end, plan=plan, plan_settle_s=float(cfg.get("plan_settle_min", 90)) * 60,
                 active=series_from_history(hist.get(cfg["heating_active"], [])),
                 valve=series_from_history(hist.get(r["valve"], [])),
                 setpoint=series_from_history(clim, "temperature"),
@@ -661,9 +703,9 @@ class Service:
                 force_open_c=float(cfg["force_open_c"]))
             res = evaluate(samples, float(cfg["min_hours"]))
             if self.ocfg and r.get("address"):
-                osamples = self._offset_samples(r, hist, start, end, clim, temp)
+                osamples = self._offset_samples(r, hist, start, end, clim, temp, plan)
                 res["_osamples"] = osamples
-                res["_setpoint_age"] = last_change_age(series_from_history(clim, "temperature"), end)
+                res["_setpoint_age"] = last_change_age(series_from_history(clim, "temperature"), end, plan)
                 res["_available"] = bool(clim) and clim[-1].get("state") not in ("unavailable", "unknown")
                 res["_setpoint"] = _num(series_from_history(clim, "temperature").at(end))
             res["seit"] = dt.datetime.fromtimestamp(since, dt.timezone.utc).isoformat(timespec="seconds")
@@ -690,12 +732,13 @@ class Service:
 
 
     # ----- Offset-Regler ------------------------------------------------- #
-    def _offset_samples(self, r, hist, start, end, clim, temp):
+    def _offset_samples(self, r, hist, start, end, clim, temp, plan=None):
         """Heating samples since the later of ring change and offset change."""
         st = self.state.get(r["id"]) or {}
         since = max(start, float(st.get("geaendert") or 0), float(st.get("offset_geaendert") or 0))
         return sample_room(
-            since, end, active=series_from_history(hist.get(self.cfg["heating_active"], [])),
+            since, end, plan=plan, plan_settle_s=float(self.cfg.get("plan_settle_min", 90)) * 60,
+            active=series_from_history(hist.get(self.cfg["heating_active"], [])),
             valve=series_from_history(hist.get(r["valve"], [])),
             setpoint=series_from_history(clim, "temperature"), temp=temp,
             reference=series_from_history(hist.get(self.cfg["reference_setpoint"], [])),
@@ -899,6 +942,14 @@ def self_test() -> int:
     assert emergency_room(cold_s, 1.0, 0.0, {}) and not emergency_room(cold_s, 0.0, 0.0, {})
     assert not emergency_room(cold_s[:10], 1.0, 0.0, {})
     assert _find_key({"a": [{"b": {"TEMPERATURE_OFFSET": 1.5}}]}, "TEMPERATURE_OFFSET") == 1.5
+    plan = Series([(t0, "off"), (t0 + 3600, "on"), (t0 + 10 * 3600, "off")])
+    sp = Series([(t0, 18.0), (t0 + 3600 + 60, 20.0), (t0 + 10 * 3600 + 60, 18.0)])
+    pl = sample_room(t0, t0 + 12 * 3600, active=on, valve=hold("50"), setpoint=sp, temp=hold("19"),
+                     reference=hold("21"), force_open_c=28, plan=plan)
+    assert pl and pl[0]["t"] >= t0 + 3600 + 5400 - 300 and pl[-1]["t"] <= t0 + 10 * 3600, (len(pl),)
+    assert all(abs(x["target"] - 20.0) < 1e-9 for x in pl)
+    assert last_change_age(sp, t0 + 12 * 3600, plan) is None                    # plan-caused only
+    assert last_change_age(Series([(t0, 20.0), (t0 + 5000, 21.0)]), t0 + 9000, plan) is not None  # manual
     msgs = discovery_messages("openv", [{"id": "dario", "name": "Dario", "address": "X"}], True)
     assert any(t.endswith("dario_offset_frei/config") for t, _ in msgs)
     assert any(t.endswith("offset_regler/config") for t, _ in msgs)

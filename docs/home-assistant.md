@@ -382,6 +382,11 @@ stehen echte Sollwerte (nicht 30,5 °C).
 - **Sollwert-Prüfung:** Die Thermostate stehen auf der gewünschten Raumtemperatur statt 30,5 °C.
   `sensor.abgleich_<raum>_soll_pruefung` meldet FEHLER, solange ein Thermostat >= 28 °C hat, und
   vergleicht optional mit `"soll": <°C>` im Raum der Konfiguration.
+- **Heizplan (AHC-Blueprint):** Je Raum `"plan": "schedule.<heizplan>"` (der Zeitplan, den der
+  Blueprint `panhans/advanced_heating_control` für den Raum nutzt: an = Komfort, aus = Eco).
+  Ausgewertet wird nur die Komfortphase, frühestens `plan_settle_min` (90) min nach dem
+  Einschalten (Aufheizen nach der Nachtabsenkung zählt nicht). Sollwert-Änderungen direkt nach
+  einem Planwechsel gelten nicht als manuell. So arbeitet der Regler nie gegen den Heizplan.
 - **Notfall:** Ist ein Raum mit erhöhtem Offset 2 h lang > 1 K unter Soll, gehen alle Räume
   auf ihren Startoffset zurück und der Regler schaltet sich aus.
 - **Schalter:** `switch.abgleich_offset_regler` (aus = Trockenlauf, es werden nur

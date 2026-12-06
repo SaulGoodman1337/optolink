@@ -7,7 +7,8 @@
       "valve": "sensor.wohnzimmer_links_ventil_offnungsgrad",
       "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
       "address": "OEQ1714288",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplan_test"
     },
     {
       "id": "wohnzimmer_rechts",
@@ -16,7 +17,8 @@
       "valve": "sensor.wohnzimmer_rechts_ventil_offnungsgrad",
       "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
       "address": "OEQ1713652",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplan_test"
     },
     {
       "id": "flur",
@@ -25,14 +27,16 @@
       "valve": "sensor.flur_ventil_offnungsgrad",
       "temperature": "sensor.temperaturflur_temperature",
       "address": "MEQ0053690",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplan_test"
     },
     {
       "id": "badezimmer",
       "name": "Badezimmer",
       "climate": "climate.badezimmer",
       "valve": "sensor.badezimmer_ventil_offnungsgrad",
-      "temperature": "sensor.temperatur_badezimmer_temperature"
+      "temperature": "sensor.temperatur_badezimmer_temperature",
+      "plan": "schedule.heizplanbadezimmer"
     },
     {
       "id": "gaste_wc",
@@ -40,7 +44,8 @@
       "climate": "climate.gaste_wc",
       "valve": "sensor.gaste_wc_ventil_offnungsgrad",
       "address": "MEQ0576045",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplan_test"
     },
     {
       "id": "schlafzimmer",
@@ -49,7 +54,8 @@
       "valve": "sensor.schlafzimmer_ventil_offnungsgrad",
       "temperature": "sensor.temperaturschlafzimmer_temperature",
       "address": "MEQ0575879",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplanschlafzimmer"
     },
     {
       "id": "buro",
@@ -57,7 +63,8 @@
       "climate": "climate.buro",
       "valve": "sensor.buro_ventil_offnungsgrad",
       "address": "OEQ1713708",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplanburo"
     },
     {
       "id": "dario",
@@ -66,7 +73,8 @@
       "valve": "sensor.dario_ventil_offnungsgrad",
       "temperature": "sensor.temperaturdario_temperature",
       "address": "LEQ1204165",
-      "channel": 4
+      "channel": 4,
+      "plan": "schedule.heizplandario"
     }
   ],
   "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
@@ -83,5 +91,6 @@
     "step_interval_hours": 6,
     "daily_limit": 1.0,
     "channel": 4
-  }
+  },
+  "plan_settle_min": 90
 }
