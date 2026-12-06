@@ -1,0 +1,28 @@
+# Abgleich-Assistent (hydraulic balancing advice): reads thermostat valve
+# openings, room temperatures and the heating-circuit pump state from the Home
+# Assistant history and publishes per-radiator "+1 / -1 / OK" advice as an
+# MQTT-discovery device. Read-only: never writes a thermostat or the boiler.
+# Only runs when /etc/optolink/abgleich.json exists. The Home Assistant token
+# stays root-only and is handed over through systemd credentials.
+
+[Unit]
+Description=Optolink Abgleich-Assistent (hydraulischer Abgleich, Home Assistant)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/optolink/abgleich.json
+
+[Service]
+Type=simple
+User=optolink
+Group=optolink
+WorkingDirectory=/opt/optolink
+Environment=PYTHONUNBUFFERED=1
+StateDirectory=optolink-abgleich
+StateDirectoryMode=0750
+LoadCredential=ha-token:/etc/optolink/ha-token
+ExecStart=/usr/local/bin/optolink-abgleich
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
