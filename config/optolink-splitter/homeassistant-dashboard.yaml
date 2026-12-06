@@ -5861,6 +5861,293 @@ views:
   # - button-card
   # - lovelace-multiple-entity-row
   # - card-mod
+  - title: Abgleich
+    path: abgleich
+    icon: mdi:scale-balance
+    visible:
+    - user: 59b20b82894748e3af2445e75255dc07
+    type: sections
+    max_columns: 4
+    sections:
+    - type: grid
+      column_span: 2
+      cards:
+      - type: heading
+        heading: Hydraulischer Abgleich
+        heading_style: title
+        icon: mdi:scale-balance
+        badges:
+        - type: entity
+          entity: sensor.abgleich_gesamt_status
+          name: Gesamt
+          show_state: true
+          show_icon: false
+        - type: entity
+          entity: sensor.abgleich_gesamt_ventil_spanne
+          name: Spanne Ventil Ø
+          show_state: true
+          show_icon: false
+        - type: entity
+          entity: sensor.abgleich_gesamt_zuletzt
+          name: Ausgewertet
+          show_state: true
+          show_icon: false
+      - type: tile
+        entity: sensor.abgleich_gesamt_status
+        name: Gesamt-Status
+        grid_options:
+          columns: full
+      - type: markdown
+        content: '{{ states(''sensor.abgleich_gesamt_hinweis'') }}'
+      - type: markdown
+        title: Übersicht (seit letzter Änderung, max. 48 h)
+        content: |-
+          | Raum | Stufe | Empf. | Ventil Ø | ganz offen | Ist−Soll | unter Soll | K/h | h |
+          |---|---|---|---|---|---|---|---|---|
+          {% set p = 'sensor.abgleich_wohnzimmer_links_' %}| Wohnzimmer links | {{ states('number.abgleich_wohnzimmer_links_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_wohnzimmer_rechts_' %}| Wohnzimmer rechts | {{ states('number.abgleich_wohnzimmer_rechts_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_flur_' %}| Flur | {{ states('number.abgleich_flur_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_badezimmer_' %}| Badezimmer | {{ states('number.abgleich_badezimmer_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_gaste_wc_' %}| Gäste-WC | {{ states('number.abgleich_gaste_wc_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_schlafzimmer_' %}| Schlafzimmer | {{ states('number.abgleich_schlafzimmer_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_buro_' %}| Büro | {{ states('number.abgleich_buro_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+          {% set p = 'sensor.abgleich_dario_' %}| Dario | {{ states('number.abgleich_dario_voreinstellung') }} | **{{ states(p ~ 'empfehlung') }}** | {{ states(p ~ 'ventil_mittel') }} % | {{ states(p ~ 'ventil_offen') }} % | {{ states(p ~ 'abweichung') }} K | {{ states(p ~ 'unter_soll') }} % | {{ states(p ~ 'aufheizrate') }} | {{ states(p ~ 'stunden') }} |
+      - type: markdown
+        content: |-
+          **So gehst du vor**
+
+          1. Bei jedem Heizkörper die aktuelle Stufe des Einstellrings unten eintragen (einmalig).
+          2. Erst auf **Gesamt-Status** schauen: Steht dort *Heizkurve zu niedrig* oder *Heizkurve kann runter*, zuerst die Heizkurve anpassen.
+          3. Pro Durchgang nur **eine Stufe** an den Heizkörpern mit **+1** (Ring höher) bzw. **−1** (Ring kleiner) drehen.
+          4. Danach die neue Stufe hier eintragen. Ab dann wertet der Assistent diesen Heizkörper neu aus (mindestens 12 Heizstunden, meist ein Tag).
+          5. Wiederholen, bis überall **OK** steht.
+
+          *Ventil Ø* zählt nur Zeit mit laufender Heizkreispumpe. Thermostate mit Soll ≥ 28 °C (zwangsweise offen) werden gegen den Raumsoll der Therme bewertet; aussagekräftiger ist ein echter Soll am Thermostat.
+    - type: grid
+      column_span: 2
+      cards:
+      - type: heading
+        heading: Empfehlung und Stufe je Heizkörper
+        heading_style: subtitle
+        icon: mdi:radiator
+      - type: tile
+        entity: sensor.abgleich_wohnzimmer_links_empfehlung
+        name: Wohnzimmer links
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_wohnzimmer_links_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_wohnzimmer_rechts_empfehlung
+        name: Wohnzimmer rechts
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_wohnzimmer_rechts_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_flur_empfehlung
+        name: Flur
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_flur_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_badezimmer_empfehlung
+        name: Badezimmer
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_badezimmer_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_gaste_wc_empfehlung
+        name: Gäste-WC
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_gaste_wc_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_schlafzimmer_empfehlung
+        name: Schlafzimmer
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_schlafzimmer_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_buro_empfehlung
+        name: Büro
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_buro_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: tile
+        entity: sensor.abgleich_dario_empfehlung
+        name: Dario
+        icon: mdi:knob
+        state_content:
+        - state
+        grid_options:
+          columns: 6
+        tap_action:
+          action: more-info
+        hold_action:
+          action: none
+      - type: tile
+        entity: number.abgleich_dario_voreinstellung
+        name: Stufe
+        features:
+        - type: numeric-input
+          style: buttons
+        features_position: inline
+        grid_options:
+          columns: 6
+      - type: markdown
+        title: Begründungen
+        content: "**Wohnzimmer links:** {{ states('sensor.abgleich_wohnzimmer_links_begruendung') }}  \n**Wohnzimmer rechts:** {{ states('sensor.abgleich_wohnzimmer_rechts_begruendung') }}  \n**Flur:** {{\
+          \ states('sensor.abgleich_flur_begruendung') }}  \n**Badezimmer:** {{ states('sensor.abgleich_badezimmer_begruendung') }}  \n**Gäste-WC:** {{ states('sensor.abgleich_gaste_wc_begruendung') }}  \n\
+          **Schlafzimmer:** {{ states('sensor.abgleich_schlafzimmer_begruendung') }}  \n**Büro:** {{ states('sensor.abgleich_buro_begruendung') }}  \n**Dario:** {{ states('sensor.abgleich_dario_begruendung')\
+          \ }}  "
+    - type: grid
+      column_span: 4
+      cards:
+      - type: history-graph
+        title: Ventilöffnung 48 h
+        hours_to_show: 48
+        entities:
+        - entity: sensor.wohnzimmer_links_ventil_offnungsgrad
+          name: Wohnzimmer links
+        - entity: sensor.wohnzimmer_rechts_ventil_offnungsgrad
+          name: Wohnzimmer rechts
+        - entity: sensor.flur_ventil_offnungsgrad
+          name: Flur
+        - entity: sensor.badezimmer_ventil_offnungsgrad
+          name: Badezimmer
+        - entity: sensor.gaste_wc_ventil_offnungsgrad
+          name: Gäste-WC
+        - entity: sensor.schlafzimmer_ventil_offnungsgrad
+          name: Schlafzimmer
+        - entity: sensor.buro_ventil_offnungsgrad
+          name: Büro
+        - entity: sensor.dario_ventil_offnungsgrad
+          name: Dario
+      - type: history-graph
+        title: Ist − Soll (Mittel) 7 Tage
+        hours_to_show: 168
+        entities:
+        - entity: sensor.abgleich_wohnzimmer_links_abweichung
+          name: Wohnzimmer links
+        - entity: sensor.abgleich_wohnzimmer_rechts_abweichung
+          name: Wohnzimmer rechts
+        - entity: sensor.abgleich_flur_abweichung
+          name: Flur
+        - entity: sensor.abgleich_badezimmer_abweichung
+          name: Badezimmer
+        - entity: sensor.abgleich_gaste_wc_abweichung
+          name: Gäste-WC
+        - entity: sensor.abgleich_schlafzimmer_abweichung
+          name: Schlafzimmer
+        - entity: sensor.abgleich_buro_abweichung
+          name: Büro
+        - entity: sensor.abgleich_dario_abweichung
+          name: Dario
+
   - title: Diagnose
     path: diagnose
     icon: mdi:stethoscope
