@@ -236,6 +236,85 @@ def overall(results: dict[str, dict]) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# Thermostat offset (Homematic TEMPERATURE_OFFSET, MASTER)
+# --------------------------------------------------------------------------- #
+OFFSET_MIN_INTERVAL_S = 24 * 3600
+
+
+def parse_offset(text) -> float | None:
+    """'0.5K' / '-0.5K' (climate attribute temperature_offset) -> float."""
+    if text is None:
+        return None
+    try:
+        return float(str(text).rstrip("K").strip())
+    except ValueError:
+        return None
+
+
+def offset_plan(results: dict[str, dict], current: dict[str, float | None], cfg: dict,
+                last_change: dict[str, float], now: float) -> dict[str, dict]:
+    """Planned offset per room. One step per room and day, at most +-limit.
+
+    -1 (room too warm, valve low): offset up, the thermostat reads warmer and closes earlier.
+    +1 (room too cold): offset down, the thermostat reads colder and keeps the valve open longer.
+    Holds when the room is >1 K below target, when the valve is already fully open for +1,
+    when the setpoint is forced (valve held open by 30 degC) or when no advice exists.
+    """
+    limit = float(cfg.get("limit_k", 3.5))
+    step = float(cfg.get("step_k", 0.5))
+    plan = {}
+    for rid, room in cfg.get("offset_rooms", {}).items():
+        res = results.get(rid)
+        cur = current.get(rid)
+        entry = {"ist": cur, "ziel": cur, "grund": "", "schreiben": False}
+        plan[rid] = entry
+        if res is None or cur is None:
+            entry["grund"] = "keine Daten"
+            continue
+        if (res.get("zwangsoffen") or 0) >= 50:
+            entry["grund"] = "Soll zwangsweise offen, Offset ohne Wirkung"
+            continue
+        emp = res.get("empfehlung")
+        if emp == "+1":
+            if (res.get("ventil_offen") or 0) >= 90:
+                entry["grund"] = "Ventil schon ganz offen, Offset wirkt nicht"
+                continue
+            if (res.get("abweichung") or 0) <= -1.0:
+                entry["grund"] = "mehr als 1 K unter Soll, halten"
+                continue
+            target = max(-limit, round(cur - step, 2))
+        elif emp == "-1":
+            if (res.get("abweichung") or 0) <= -1.0:
+                entry["grund"] = "mehr als 1 K unter Soll, halten"
+                continue
+            target = min(limit, round(cur + step, 2))
+        else:
+            entry["grund"] = "OK, halten"
+            continue
+        if target == cur:
+            entry["grund"] = "Grenze erreicht"
+            continue
+        if now - last_change.get(rid, 0) < OFFSET_MIN_INTERVAL_S:
+            entry["grund"] = "letzte Änderung weniger als 24 h her"
+            continue
+        entry.update(ziel=target, schreiben=True,
+                     grund=f"{emp}: Offset {cur:+.1f} -> {target:+.1f} K")
+    return plan
+
+
+def write_offset(ha_url: str, token: str, address: str, channel: int, value: float) -> None:
+    """Homematic MASTER TEMPERATURE_OFFSET via homematicip_local.put_paramset (HA service)."""
+    body = json.dumps({"device_address": address, "channel": channel, "paramset_key": "MASTER",
+                       "paramset": {"TEMPERATURE_OFFSET": value}}).encode()
+    req = urllib.request.Request(f"{ha_url.rstrip('/')}/api/services/homematicip_local/put_paramset",
+                                 data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {token}",
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        resp.read()
+
+
+# --------------------------------------------------------------------------- #
 # Home Assistant / MQTT
 # --------------------------------------------------------------------------- #
 def read_token() -> str:
@@ -469,12 +548,45 @@ class Service:
             results[r["id"]] = res
             self.client.publish(f"{self.base}/abgleich/{r['id']}/state",
                                 json.dumps(res, ensure_ascii=False), qos=1, retain=True)
+        self._offset_step(hist, results, token, end)
         g = overall(results)
         g["zuletzt"] = dt.datetime.fromtimestamp(end, dt.timezone.utc).isoformat(timespec="seconds")
         self.client.publish(f"{self.base}/abgleich/gesamt/state",
                             json.dumps(g, ensure_ascii=False), qos=1, retain=True)
         print("evaluated: " + ", ".join(f"{k}={v['empfehlung']}" for k, v in results.items())
               + f" | {g['status']}", flush=True)
+
+    def _offset_step(self, hist, results, token, now):
+        """Plan (and, when enabled and released, write) thermostat offsets. Dry run by default."""
+        ocfg = self.cfg.get("offset") or {}
+        rooms = ocfg.get("rooms") or {}
+        if not rooms:
+            return
+        current = {}
+        for rid, room in rooms.items():
+            rows = hist.get(room["climate"]) or []
+            current[rid] = parse_offset(rows[-1].get("attributes", {}).get("temperature_offset")) if rows else None
+        last = {k: float(v) for k, v in (self.state.get("offset_last") or {}).items()}
+        plan = offset_plan(results, current, {**ocfg, "offset_rooms": rooms}, last, now)
+        released = set(ocfg.get("freigegeben") or [])
+        enabled = bool(ocfg.get("enabled"))
+        for rid, entry in plan.items():
+            self.client.publish(f"{self.base}/abgleich/{rid}/offset/state",
+                                json.dumps(entry, ensure_ascii=False), qos=1, retain=True)
+            if not (entry["schreiben"] and enabled and rid in released):
+                continue
+            room = rooms[rid]
+            try:
+                write_offset(self.ha_url, token, room["address"], int(room.get("channel", 4)),
+                             entry["ziel"])
+            except Exception as exc:  # noqa: BLE001 - log, keep the service running
+                print(f"{rid}: Offset schreiben fehlgeschlagen: {exc!r}", flush=True)
+                continue
+            self.state.setdefault("offset_last", {})[rid] = now
+            self._save_state()
+            print(f"{rid}: Offset {entry['ist']:+.1f} -> {entry['ziel']:+.1f} K geschrieben", flush=True)
+        changes = [f"{k}: {v['grund']}" for k, v in plan.items() if v["schreiben"]]
+        print("offset plan: " + ("; ".join(changes) if changes else "keine Änderung"), flush=True)
 
     def run(self):
         delay = float(self.cfg["interval_minutes"]) * 60
@@ -530,6 +642,28 @@ def self_test() -> int:
     assert g["status"] == "Heizkurve zu niedrig", g
     g = overall({"a": {"empfehlung": "-1", "ventil_mittel": 10}, "b": {"empfehlung": "OK", "ventil_mittel": 40}})
     assert g["status"] == "Heizkurve kann runter", g
+    assert parse_offset("-0.5K") == -0.5 and parse_offset(None) is None and parse_offset("x") is None
+    rooms = {"dario": {"climate": "climate.dario", "address": "LEQ1204165", "channel": 4}}
+    cfgo = {"limit_k": 3.5, "step_k": 0.5, "offset_rooms": rooms}
+    warm = {"dario": {"empfehlung": "-1", "abweichung": 1.0, "zwangsoffen": 0, "ventil_offen": 0}}
+    p = offset_plan(warm, {"dario": 3.5}, cfgo, {}, t0)
+    assert p["dario"]["schreiben"] is False and p["dario"]["ziel"] == 3.5, p   # limit reached
+    p = offset_plan(warm, {"dario": 0.0}, cfgo, {}, t0)
+    assert p["dario"]["schreiben"] and p["dario"]["ziel"] == 0.5, p
+    p = offset_plan(warm, {"dario": 0.0}, cfgo, {"dario": t0 - 3600}, t0)
+    assert not p["dario"]["schreiben"], p                                # once per day
+    cold = {"dario": {"empfehlung": "+1", "abweichung": -0.3, "zwangsoffen": 0, "ventil_offen": 40}}
+    p = offset_plan(cold, {"dario": 0.0}, cfgo, {}, t0)
+    assert p["dario"]["ziel"] == -0.5, p
+    p = offset_plan({"dario": {"empfehlung": "+1", "abweichung": -1.5, "zwangsoffen": 0, "ventil_offen": 40}},
+                    {"dario": 0.0}, cfgo, {}, t0)
+    assert not p["dario"]["schreiben"], p                               # >1 K under target: hold
+    p = offset_plan({"dario": {"empfehlung": "+1", "abweichung": 0, "zwangsoffen": 0, "ventil_offen": 100}},
+                    {"dario": 0.0}, cfgo, {}, t0)
+    assert not p["dario"]["schreiben"], p                               # valve already open
+    p = offset_plan({"dario": {"empfehlung": "-1", "abweichung": 1, "zwangsoffen": 100, "ventil_offen": 99}},
+                    {"dario": 0.0}, cfgo, {}, t0)
+    assert not p["dario"]["schreiben"], p                               # forced setpoint
     msgs = discovery_messages("openv", [{"id": "dario", "name": "Dario"}])
     assert any(t.endswith("dario_voreinstellung/config") for t, _ in msgs)
     print("optolink-abgleich self-test OK")
