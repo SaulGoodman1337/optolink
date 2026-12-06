@@ -103,7 +103,7 @@ OFFSET_DEFAULTS = {
     "pause_setpoint_hours": 3.0, # manual setpoint change -> hands off
     "emergency_k": 1.0, "emergency_hours": 2.0,
     "max_changes_per_run": 2,
-    "channel": 2,                # HM-CC-RT-DN: climate channel
+    "channel": 4,                # HM-CC-RT-DN: CLIMATECONTROL_RT_TRANSCEIVER (MASTER TEMPERATURE_OFFSET)
 }
 
 

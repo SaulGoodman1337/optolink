@@ -6,7 +6,8 @@
       "climate": "climate.wohnzimmer_links",
       "valve": "sensor.wohnzimmer_links_ventil_offnungsgrad",
       "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
-      "address": "OEQ1714288"
+      "address": "OEQ1714288",
+      "channel": 4
     },
     {
       "id": "wohnzimmer_rechts",
@@ -14,7 +15,8 @@
       "climate": "climate.wohnzimmer_rechts",
       "valve": "sensor.wohnzimmer_rechts_ventil_offnungsgrad",
       "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
-      "address": "OEQ1713652"
+      "address": "OEQ1713652",
+      "channel": 4
     },
     {
       "id": "flur",
@@ -22,7 +24,8 @@
       "climate": "climate.flur",
       "valve": "sensor.flur_ventil_offnungsgrad",
       "temperature": "sensor.temperaturflur_temperature",
-      "address": "MEQ0053690"
+      "address": "MEQ0053690",
+      "channel": 4
     },
     {
       "id": "badezimmer",
@@ -36,7 +39,8 @@
       "name": "Gäste-WC",
       "climate": "climate.gaste_wc",
       "valve": "sensor.gaste_wc_ventil_offnungsgrad",
-      "address": "MEQ0576045"
+      "address": "MEQ0576045",
+      "channel": 4
     },
     {
       "id": "schlafzimmer",
@@ -44,14 +48,16 @@
       "climate": "climate.schlafzimmer",
       "valve": "sensor.schlafzimmer_ventil_offnungsgrad",
       "temperature": "sensor.temperaturschlafzimmer_temperature",
-      "address": "MEQ0575879"
+      "address": "MEQ0575879",
+      "channel": 4
     },
     {
       "id": "buro",
       "name": "Büro",
       "climate": "climate.buro",
       "valve": "sensor.buro_ventil_offnungsgrad",
-      "address": "OEQ1713708"
+      "address": "OEQ1713708",
+      "channel": 4
     },
     {
       "id": "dario",
@@ -59,7 +65,8 @@
       "climate": "climate.dario",
       "valve": "sensor.dario_ventil_offnungsgrad",
       "temperature": "sensor.temperaturdario_temperature",
-      "address": "LEQ1204165"
+      "address": "LEQ1204165",
+      "channel": 4
     }
   ],
   "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
@@ -75,6 +82,6 @@
     "min_hours": 6,
     "step_interval_hours": 6,
     "daily_limit": 1.0,
-    "channel": 2
+    "channel": 4
   }
 }
