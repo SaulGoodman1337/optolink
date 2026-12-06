@@ -36,8 +36,20 @@ advice, only the temperature counts.
 A whole-house sensor ``gesamt`` says whether the heating curve rather than the
 rings is the problem (most rooms undersupplied, or all valves mostly closed).
 
-Read-only towards Home Assistant and the boiler: it never writes a thermostat,
-a helper or a boiler value. Configuration ``/etc/optolink/abgleich.json``::
+Offset-Regler (optional, ``"offset": {...}`` in the config): instead of turning the
+rings, the service nudges the *temperature offset* of the radiator thermostats
+(HM-CC-RT-DN MASTER parameter TEMPERATURE_OFFSET, +/-3.5 K in 0.5 steps) by one
+step at a time: a room that stays above target while its valve is open gets +0.5 K
+(thermostat believes it is warmer and throttles earlier); an undersupplied room
+first gets a previous step taken back. Safety: global switch ``Offset-Regler``
+(off = dry run, only proposals are published), per room switch ``Offset
+freigegeben``, step interval, daily limit, offset bounds, pause after a manual
+setpoint change, emergency rollback of all rooms to their start offsets if a room
+with a raised offset sits > 1 K below target for 2 h. It writes only
+``homematicip_local.put_paramset`` (offset) and never the boiler or setpoints.
+
+Without the offset block it is read-only towards Home Assistant and the boiler:
+it never writes a thermostat, a helper or a boiler value. Configuration ``/etc/optolink/abgleich.json``::
 
     {
       "rooms": [
@@ -79,6 +91,19 @@ DEFAULTS = {
 }
 UNDER_K = 0.5
 OVER_K = 1.0
+OFFSET_DEFAULTS = {
+    "min": -1.0, "max": 3.0, "step": 0.5,
+    "min_hours": 6.0,            # heating hours of data since the last change
+    "step_interval_hours": 6.0,  # per room between two changes
+    "daily_limit": 1.0,          # K of total change per room in 24 h
+    "over_k": 0.7,               # mean room temp above target to throttle
+    "valve_min": 40.0,           # throttling only helps if the valve is really open
+    "under_pct": 25.0,           # share of time > UNDER_K below target
+    "pause_setpoint_hours": 3.0, # manual setpoint change -> hands off
+    "emergency_k": 1.0, "emergency_hours": 2.0,
+    "max_changes_per_run": 2,
+    "channel": 2,                # HM-CC-RT-DN: climate channel
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -209,6 +234,62 @@ def evaluate(samples: list[dict], min_hours: float) -> dict:
     return res
 
 
+def last_change_age(series: Series, now: float) -> float | None:
+    """Hours since the value of a series last changed (None if never)."""
+    pts = series.points
+    last = None
+    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+        if t1 <= now and v0 != v1:
+            last = t1
+    return None if last is None else (now - last) / 3600
+
+
+def decide_offset(res: dict, offset: float, start: float, cfg: dict, *,
+                  hours_since_change: float, day_change: float,
+                  setpoint_age_h: float | None, available: bool) -> tuple[str, float, str]:
+    """One thermostat-offset step: returns (aktion, neuer_offset, grund).
+
+    aktion: "+" / "-" (step), "halten" (nothing to do), "warten" (not allowed now).
+    """
+    c = {**OFFSET_DEFAULTS, **cfg}
+    step = float(c["step"])
+    if not available:
+        return "warten", offset, "Thermostat nicht erreichbar."
+    if (res.get("zwangsoffen") or 0) >= 50:
+        return "warten", offset, "Thermostat-Soll ist zwangsweise offen (>= 28 °C): echten Sollwert einstellen."
+    if setpoint_age_h is not None and setpoint_age_h < float(c["pause_setpoint_hours"]):
+        return "warten", offset, "Sollwert wurde gerade geändert, Raum pausiert."
+    if res.get("empfehlung") == "Daten sammeln" or res["stunden"] < float(c["min_hours"]):
+        return "warten", offset, f"Erst {res['stunden']:.1f} von {float(c['min_hours']):g} h Heizbetrieb seit der letzten Änderung."
+    if hours_since_change < float(c["step_interval_hours"]):
+        return "warten", offset, "Letzte Offset-Änderung noch keine {:g} h her.".format(float(c["step_interval_hours"]))
+    if day_change + step > float(c["daily_limit"]) + 1e-9:
+        return "warten", offset, f"Tageslimit {float(c['daily_limit']):g} K erreicht."
+    vm, dev, under = res.get("ventil_mittel"), res.get("abweichung"), res.get("unter_soll") or 0
+    if dev is not None and dev > float(c["over_k"]) and (vm is None or vm >= float(c["valve_min"])):
+        new = round(offset + step, 2)
+        if new > float(c["max"]):
+            return "halten", offset, f"Raum {dev:+.1f} K über Soll, Offset-Obergrenze {float(c['max']):+g} K erreicht."
+        return "+", new, f"Raum im Mittel {dev:+.1f} K über Soll bei Ventil {vm if vm is not None else 0:.0f} % offen: Thermostat früher drosseln."
+    if under >= float(c["under_pct"]):
+        if offset > start + 1e-9:
+            return "-", round(offset - step, 2), f"Raum {under:.0f} % der Zeit unter Soll: vorigen Drosselschritt zurücknehmen."
+        if offset - step >= float(c["min"]) - 1e-9 and vm is not None and vm < 90:
+            return "-", round(offset - step, 2), f"Raum {under:.0f} % der Zeit unter Soll bei Ventil {vm:.0f} %: Thermostat öffnet früher."
+        return "halten", offset, "Raum unterversorgt, Ventil bereits offen: Heizkurve/Pumpe prüfen, kein Offset-Problem."
+    return "halten", offset, "Raum im Zielbereich."
+
+
+def emergency_room(samples: list[dict], offset: float, start: float, cfg: dict) -> bool:
+    """True if a room with raised offset was > emergency_k below target for emergency_hours."""
+    c = {**OFFSET_DEFAULTS, **cfg}
+    if offset <= start + 1e-9 or not samples:
+        return False
+    need = int(float(c["emergency_hours"]) * 3600 / STEP_S)
+    recent = [s for s in samples if s["t"] >= samples[-1]["t"] - float(c["emergency_hours"]) * 3600]
+    return len(recent) >= need - 1 and all(s["temp"] < s["target"] - float(c["emergency_k"]) for s in recent)
+
+
 def overall(results: dict[str, dict]) -> dict:
     rated = {k: r for k, r in results.items() if r.get("empfehlung") in ("+1", "-1", "OK")}
     plus = [k for k, r in rated.items() if r["empfehlung"] == "+1"]
@@ -268,6 +349,46 @@ def fetch_history(ha_url: str, token: str, start: float, end: float,
     return out
 
 
+def ha_call(ha_url: str, token: str, domain: str, service: str, data: dict,
+            response: bool = False):
+    url = f"{ha_url.rstrip('/')}/api/services/{domain}/{service}" + ("?return_response" if response else "")
+    req = urllib.request.Request(url, data=json.dumps(data).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {token}",
+                                          "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.load(resp)
+
+
+def _find_key(obj, key):
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for v in obj.values():
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = _find_key(v, key)
+            if r is not None:
+                return r
+    return None
+
+
+def read_offset(ha_url: str, token: str, room: dict, channel: int) -> float | None:
+    out = ha_call(ha_url, token, "homematicip_local", "get_paramset",
+                  {"device_address": room["address"], "channel": channel, "paramset_key": "MASTER"},
+                  response=True)
+    return _num(_find_key(out, "TEMPERATURE_OFFSET"))
+
+
+def write_offset(ha_url: str, token: str, room: dict, channel: int, value: float) -> float | None:
+    ha_call(ha_url, token, "homematicip_local", "put_paramset",
+            {"device_address": room["address"], "channel": channel, "paramset_key": "MASTER",
+             "paramset": {"TEMPERATURE_OFFSET": value}, "wait_for_callback": 120})
+    return read_offset(ha_url, token, room, channel)
+
+
 def load_config(path: str = CONFIG_FILE) -> dict:
     with open(path, encoding="utf-8") as fh:
         cfg = json.load(fh)
@@ -301,6 +422,12 @@ SENSORS = [
                                              "icon": "mdi:timer-sand"}),
     ("zwangsoffen", "Soll zwangsweise offen", {"unit_of_measurement": "%", "entity_category": "diagnostic",
                                                "icon": "mdi:lock-open-variant"}),
+    ("offset", "Thermostat-Offset", {"unit_of_measurement": "K", "state_class": "measurement",
+                                     "icon": "mdi:thermometer-plus"}),
+    ("offset_start", "Offset Startwert", {"unit_of_measurement": "K", "entity_category": "diagnostic",
+                                          "icon": "mdi:flag-checkered"}),
+    ("offset_aktion", "Offset Aktion", {"icon": "mdi:swap-vertical"}),
+    ("offset_grund", "Offset Begründung", {"icon": "mdi:text-box-outline"}),
     ("seit", "Auswertung seit", {"device_class": "timestamp", "entity_category": "diagnostic"}),
 ]
 GESAMT = [
@@ -315,7 +442,7 @@ DEVICE = {"identifiers": ["optolink_abgleich"], "name": "Hydraulischer Abgleich"
           "manufacturer": "optolink-splitter", "model": "Abgleich-Assistent"}
 
 
-def discovery_messages(base: str, rooms: list[dict]) -> list[tuple[str, dict]]:
+def discovery_messages(base: str, rooms: list[dict], offset_enabled: bool = False) -> list[tuple[str, dict]]:
     out = []
     avail = f"{base}/abgleich/availability"
     for r in rooms:
@@ -335,6 +462,20 @@ def discovery_messages(base: str, rooms: list[dict]) -> list[tuple[str, dict]]:
             "command_topic": f"{base}/abgleich/{rid}/voreinstellung/set",
             "min": 0, "max": 8, "step": 0.5, "mode": "box", "icon": "mdi:knob",
             "availability_topic": avail, "device": DEVICE}))
+    if offset_enabled:
+        def switch(uid, name, topic, icon):
+            return {"name": name, "unique_id": f"optolink_abgleich_{uid}",
+                    "default_entity_id": f"switch.abgleich_{uid}",
+                    "state_topic": f"{base}/abgleich/{topic}", "command_topic": f"{base}/abgleich/{topic}/set",
+                    "payload_on": "ON", "payload_off": "OFF", "icon": icon,
+                    "availability_topic": avail, "device": DEVICE}
+        out.append(("homeassistant/switch/optolink_abgleich/offset_regler/config",
+                    switch("offset_regler", "Offset-Regler aktiv (aus = Trockenlauf)", "offset_regler", "mdi:auto-fix")))
+        for r in rooms:
+            if r.get("address"):
+                out.append((f"homeassistant/switch/optolink_abgleich/{r['id']}_offset_frei/config",
+                            switch(f"{r['id']}_offset_frei", f"{r['name']} Offset freigegeben",
+                                   f"{r['id']}/offset_frei", "mdi:thermometer-check")))
     for key, name, extra in GESAMT:
         cfg = {"name": f"Gesamt {name}", "unique_id": f"optolink_abgleich_gesamt_{key}",
                "default_entity_id": f"sensor.abgleich_gesamt_{key}",
@@ -384,6 +525,7 @@ class Service:
         self.base = str(getattr(self.settings, "mqtt_topic", "openv")).rstrip("/")
         self.state_file = os.path.join(STATE_DIR, "voreinstellung.json")
         self.state = self._load_state()
+        self.ocfg = {**OFFSET_DEFAULTS, **(cfg.get("offset") or {})} if cfg.get("offset") else None
         self.wake = threading.Event()
         self.client, host, port = _make_client(self.settings)
         self.client.will_set(f"{self.base}/abgleich/availability", "offline", qos=1, retain=True)
@@ -408,7 +550,7 @@ class Service:
         os.replace(tmp, self.state_file)
 
     def _on_connect(self, client, userdata, flags, reason_code, properties=None):
-        for topic, payload in discovery_messages(self.base, self.rooms):
+        for topic, payload in discovery_messages(self.base, self.rooms, bool(self.ocfg)):
             client.publish(topic, json.dumps(payload, ensure_ascii=False), qos=1, retain=True)
         client.publish(f"{self.base}/abgleich/availability", "online", qos=1, retain=True)
         for r in self.rooms:
@@ -417,10 +559,39 @@ class Service:
             if st.get("stufe") is not None:
                 client.publish(f"{self.base}/abgleich/{r['id']}/voreinstellung",
                                str(st["stufe"]), qos=1, retain=True)
+        if self.ocfg:
+            client.subscribe(f"{self.base}/abgleich/offset_regler/set", qos=1)
+            self._pub_switch("offset_regler", bool((self.state.get("_offset") or {}).get("aktiv")))
+            for r in self.rooms:
+                if r.get("address"):
+                    client.subscribe(f"{self.base}/abgleich/{r['id']}/offset_frei/set", qos=1)
+                    self._pub_switch(f"{r['id']}/offset_frei", bool((self.state.get(r["id"]) or {}).get("offset_frei")))
         print(f"MQTT connected ({reason_code}), discovery published", flush=True)
         self.wake.set()
 
+    def _pub_switch(self, topic: str, on: bool):
+        self.client.publish(f"{self.base}/abgleich/{topic}", "ON" if on else "OFF", qos=1, retain=True)
+
+    def _on_switch(self, msg) -> bool:
+        if not self.ocfg or not msg.topic.endswith("/set"):
+            return False
+        topic = msg.topic[len(self.base) + len("/abgleich/"):-len("/set")]
+        on = msg.payload.decode(errors="replace").strip().upper() == "ON"
+        if topic == "offset_regler":
+            self.state.setdefault("_offset", {})["aktiv"] = on
+        elif topic.endswith("/offset_frei") and topic.split("/")[0] in {r["id"] for r in self.rooms}:
+            self.state.setdefault(topic.split("/")[0], {})["offset_frei"] = on
+        else:
+            return False
+        self._save_state()
+        self._pub_switch(topic, on)
+        print(f"switch {topic} -> {'ON' if on else 'OFF'}", flush=True)
+        self.wake.set()
+        return True
+
     def _on_message(self, client, userdata, msg):
+        if self._on_switch(msg):
+            return
         parts = msg.topic.split("/")
         rid = parts[-3] if len(parts) >= 3 else None
         if rid not in {r["id"] for r in self.rooms}:
@@ -465,16 +636,136 @@ class Service:
                 reference=series_from_history(hist.get(cfg["reference_setpoint"], [])),
                 force_open_c=float(cfg["force_open_c"]))
             res = evaluate(samples, float(cfg["min_hours"]))
+            if self.ocfg and r.get("address"):
+                osamples = self._offset_samples(r, hist, start, end, clim, temp)
+                res["_osamples"] = osamples
+                res["_setpoint_age"] = last_change_age(series_from_history(clim, "temperature"), end)
+                res["_available"] = bool(clim) and clim[-1].get("state") not in ("unavailable", "unknown")
             res["seit"] = dt.datetime.fromtimestamp(since, dt.timezone.utc).isoformat(timespec="seconds")
             results[r["id"]] = res
-            self.client.publish(f"{self.base}/abgleich/{r['id']}/state",
-                                json.dumps(res, ensure_ascii=False), qos=1, retain=True)
+            if not self.ocfg:
+                self.client.publish(f"{self.base}/abgleich/{r['id']}/state",
+                                    json.dumps(res, ensure_ascii=False), qos=1, retain=True)
+        if self.ocfg:
+            self._offset_step(results, token, end)
+            for rid, res in results.items():
+                for k in [k for k in res if k.startswith("_")]:
+                    res.pop(k)
+                st = self.state.get(rid) or {}
+                res.update({k: st.get(k2) for k, k2 in (("offset", "offset"), ("offset_start", "offset_start"),
+                                                        ("offset_aktion", "aktion"), ("offset_grund", "grund"))})
+                self.client.publish(f"{self.base}/abgleich/{rid}/state",
+                                    json.dumps(res, ensure_ascii=False), qos=1, retain=True)
         g = overall(results)
         g["zuletzt"] = dt.datetime.fromtimestamp(end, dt.timezone.utc).isoformat(timespec="seconds")
         self.client.publish(f"{self.base}/abgleich/gesamt/state",
                             json.dumps(g, ensure_ascii=False), qos=1, retain=True)
         print("evaluated: " + ", ".join(f"{k}={v['empfehlung']}" for k, v in results.items())
               + f" | {g['status']}", flush=True)
+
+
+    # ----- Offset-Regler ------------------------------------------------- #
+    def _offset_samples(self, r, hist, start, end, clim, temp):
+        """Heating samples since the later of ring change and offset change."""
+        st = self.state.get(r["id"]) or {}
+        since = max(start, float(st.get("geaendert") or 0), float(st.get("offset_geaendert") or 0))
+        return sample_room(
+            since, end, active=series_from_history(hist.get(self.cfg["heating_active"], [])),
+            valve=series_from_history(hist.get(r["valve"], [])),
+            setpoint=series_from_history(clim, "temperature"), temp=temp,
+            reference=series_from_history(hist.get(self.cfg["reference_setpoint"], [])),
+            force_open_c=float(self.cfg["force_open_c"]))
+
+    def _set_action(self, st, aktion, grund):
+        st["aktion"], st["grund"] = aktion, grund
+
+    def _offset_step(self, results, token, now):
+        oc = self.ocfg
+        live = bool((self.state.get("_offset") or {}).get("aktiv"))
+        ch0 = int(oc["channel"])
+        offsets = {}
+        for r in self.rooms:
+            if not r.get("address"):
+                continue
+            st = self.state.setdefault(r["id"], {})
+            res = results[r["id"]]
+            cur = None
+            if res.get("_available"):
+                try:
+                    cur = read_offset(self.ha_url, token, r, int(r.get("channel", ch0)))
+                except Exception as exc:  # noqa: BLE001
+                    print(f"{r['id']}: Offset lesen fehlgeschlagen: {exc!r}", flush=True)
+            if cur is None:
+                self._set_action(st, "warten", "Thermostat nicht erreichbar oder Offset nicht lesbar.")
+                continue
+            if st.get("offset") is not None and abs(cur - st["offset"]) > 1e-9:
+                print(f"{r['id']}: Offset wurde extern auf {cur:+g} geändert (war {st['offset']:+g}), übernommen", flush=True)
+            st["offset"] = cur
+            st.setdefault("offset_start", cur)
+            offsets[r["id"]] = cur
+        # emergency: a room with raised offset badly undersupplied -> all rooms back to start
+        if live:
+            for r in self.rooms:
+                rid = r["id"]
+                st = self.state.get(rid) or {}
+                if rid in offsets and st.get("offset_frei") and emergency_room(
+                        results[rid].get("_osamples") or [], offsets[rid], st["offset_start"], oc):
+                    print(f"NOTFALL {rid}: > {oc['emergency_k']} K unter Soll bei Offset {offsets[rid]:+g}: alle Räume zurück", flush=True)
+                    for q in self.rooms:
+                        qs = self.state.get(q["id"]) or {}
+                        if q["id"] in offsets and abs(offsets[q["id"]] - qs["offset_start"]) > 1e-9:
+                            try:
+                                qs["offset"] = write_offset(self.ha_url, token, q, int(q.get("channel", ch0)), qs["offset_start"]) or qs["offset"]
+                                qs["offset_geaendert"] = now
+                            except Exception as exc:  # noqa: BLE001
+                                print(f"{q['id']}: Rücksetzen fehlgeschlagen: {exc!r}", flush=True)
+                        if q["id"] in offsets:
+                            self._set_action(self.state.setdefault(q["id"], {}), "Notfall",
+                                             f"Zurückgesetzt, weil {r['name']} zu kalt wurde. Regler ausgeschaltet.")
+                    self.state.setdefault("_offset", {})["aktiv"] = False
+                    self._pub_switch("offset_regler", False)
+                    self._save_state()
+                    return
+        changes = 0
+        for r in self.rooms:
+            rid = r["id"]
+            if rid not in offsets:
+                continue
+            st = self.state[rid]
+            res = results[rid]
+            hist_ch = [c for c in st.get("offset_log", []) if now - c[0] < 86400]
+            st["offset_log"] = hist_ch
+            since = max(float(st.get("geaendert") or 0), float(st.get("offset_geaendert") or 0))
+            hours = (now - since) / 3600 if since else 1e9
+            osamples = res.get("_osamples") or []
+            ores = evaluate(osamples, float(oc["min_hours"]))
+            ores["zwangsoffen"] = res.get("zwangsoffen")
+            aktion, new, grund = decide_offset(
+                ores, offsets[rid], st["offset_start"], oc, hours_since_change=hours,
+                day_change=sum(abs(c[1]) for c in hist_ch),
+                setpoint_age_h=res.get("_setpoint_age"), available=bool(res.get("_available")))
+            if aktion in ("+", "-"):
+                if not live or not st.get("offset_frei"):
+                    grund = "Vorschlag (Trockenlauf/nicht freigegeben): " + grund
+                    aktion = f"Vorschlag {aktion}"
+                elif changes >= int(oc["max_changes_per_run"]):
+                    aktion, grund = "warten", "Pro Durchgang höchstens " + str(oc["max_changes_per_run"]) + " Räume."
+                else:
+                    try:
+                        real = write_offset(self.ha_url, token, r, int(r.get("channel", ch0)), new)
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"{rid}: Offset schreiben fehlgeschlagen: {exc!r}", flush=True)
+                        self._set_action(st, "Fehler", f"Schreiben fehlgeschlagen: {exc!r}"[:200])
+                        continue
+                    if real is None or abs(real - new) > 1e-9:
+                        self._set_action(st, "Fehler", f"Offset nach Schreiben {real}, erwartet {new:+g}.")
+                        continue
+                    st["offset_log"].append([now, new - offsets[rid]])
+                    st["offset"], st["offset_geaendert"] = real, now
+                    changes += 1
+                    print(f"{rid}: Offset {offsets[rid]:+g} -> {real:+g} ({grund})", flush=True)
+            self._set_action(st, aktion, grund)
+        self._save_state()
 
     def run(self):
         delay = float(self.cfg["interval_minutes"]) * 60
@@ -530,6 +821,25 @@ def self_test() -> int:
     assert g["status"] == "Heizkurve zu niedrig", g
     g = overall({"a": {"empfehlung": "-1", "ventil_mittel": 10}, "b": {"empfehlung": "OK", "ventil_mittel": 40}})
     assert g["status"] == "Heizkurve kann runter", g
+    good = {"stunden": 20, "empfehlung": "OK", "zwangsoffen": 0, "ventil_mittel": 80, "abweichung": 1.2, "unter_soll": 0}
+    kw = dict(hours_since_change=10, day_change=0, setpoint_age_h=None, available=True)
+    assert decide_offset(good, 0, 0, {}, **kw)[:2] == ("+", 0.5)
+    assert decide_offset(good, 3.0, 0, {}, **kw)[0] == "halten"            # upper bound
+    assert decide_offset(good, 0, 0, {}, **{**kw, "hours_since_change": 2})[0] == "warten"
+    assert decide_offset(good, 0, 0, {}, **{**kw, "day_change": 1.0})[0] == "warten"
+    assert decide_offset(good, 0, 0, {}, **{**kw, "setpoint_age_h": 1})[0] == "warten"
+    assert decide_offset(good, 0, 0, {}, **{**kw, "available": False})[0] == "warten"
+    assert decide_offset({**good, "zwangsoffen": 100}, 0, 0, {}, **kw)[0] == "warten"
+    cold = {**good, "abweichung": -1.0, "unter_soll": 60, "ventil_mittel": 100}
+    assert decide_offset(cold, 1.0, 0, {}, **kw)[:2] == ("-", 0.5)          # take step back
+    assert decide_offset(cold, 0, 0, {}, **kw)[0] == "halten"               # valve open: not an offset issue
+    cold_s = [{"t": t0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
+    assert emergency_room(cold_s, 1.0, 0.0, {}) and not emergency_room(cold_s, 0.0, 0.0, {})
+    assert not emergency_room(cold_s[:10], 1.0, 0.0, {})
+    assert _find_key({"a": [{"b": {"TEMPERATURE_OFFSET": 1.5}}]}, "TEMPERATURE_OFFSET") == 1.5
+    msgs = discovery_messages("openv", [{"id": "dario", "name": "Dario", "address": "X"}], True)
+    assert any(t.endswith("dario_offset_frei/config") for t, _ in msgs)
+    assert any(t.endswith("offset_regler/config") for t, _ in msgs)
     msgs = discovery_messages("openv", [{"id": "dario", "name": "Dario"}])
     assert any(t.endswith("dario_voreinstellung/config") for t, _ in msgs)
     print("optolink-abgleich self-test OK")

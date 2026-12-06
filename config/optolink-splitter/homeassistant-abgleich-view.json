@@ -430,6 +430,101 @@
      ]
     }
    ]
+  },
+  {
+   "type": "grid",
+   "column_span": 4,
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Offset-Regler (automatischer Abgleich über Thermostat-Offset)",
+     "heading_style": "title",
+     "icon": "mdi:auto-fix"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_offset_regler",
+     "name": "Offset-Regler aktiv (aus = Trockenlauf, nur Vorschläge)"
+    },
+    {
+     "type": "markdown",
+     "content": "| Raum | Offset | Start | Aktion | Begründung |\n|---|---|---|---|---|\n{% set p = 'sensor.abgleich_wohnzimmer_links_' %}| Wohnzimmer links | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_wohnzimmer_rechts_' %}| Wohnzimmer rechts | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_flur_' %}| Flur | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_badezimmer_' %}| Badezimmer | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_gaste_wc_' %}| Gäste-WC | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_schlafzimmer_' %}| Schlafzimmer | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_buro_' %}| Büro | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |\n{% set p = 'sensor.abgleich_dario_' %}| Dario | {{ states(p ~ 'offset') }} K | {{ states(p ~ 'offset_start') }} K | **{{ states(p ~ 'offset_aktion') }}** | {{ states(p ~ 'offset_grund') }} |"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_wohnzimmer_links_offset_frei",
+     "name": "Wohnzimmer links freigegeben"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_wohnzimmer_rechts_offset_frei",
+     "name": "Wohnzimmer rechts freigegeben"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_flur_offset_frei",
+     "name": "Flur freigegeben"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_gaste_wc_offset_frei",
+     "name": "Gäste-WC freigegeben"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_schlafzimmer_offset_frei",
+     "name": "Schlafzimmer freigegeben"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_buro_offset_frei",
+     "name": "Büro freigegeben"
+    },
+    {
+     "type": "tile",
+     "entity": "switch.abgleich_dario_offset_frei",
+     "name": "Dario freigegeben"
+    },
+    {
+     "type": "history-graph",
+     "title": "Thermostat-Offset 7 Tage",
+     "hours_to_show": 168,
+     "entities": [
+      {
+       "entity": "sensor.abgleich_wohnzimmer_links_offset",
+       "name": "Wohnzimmer links"
+      },
+      {
+       "entity": "sensor.abgleich_wohnzimmer_rechts_offset",
+       "name": "Wohnzimmer rechts"
+      },
+      {
+       "entity": "sensor.abgleich_flur_offset",
+       "name": "Flur"
+      },
+      {
+       "entity": "sensor.abgleich_badezimmer_offset",
+       "name": "Badezimmer"
+      },
+      {
+       "entity": "sensor.abgleich_gaste_wc_offset",
+       "name": "Gäste-WC"
+      },
+      {
+       "entity": "sensor.abgleich_schlafzimmer_offset",
+       "name": "Schlafzimmer"
+      },
+      {
+       "entity": "sensor.abgleich_buro_offset",
+       "name": "Büro"
+      },
+      {
+       "entity": "sensor.abgleich_dario_offset",
+       "name": "Dario"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

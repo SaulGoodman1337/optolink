@@ -47,5 +47,27 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(run("50", 21, "21", active="off")["stunden"], 0)
 
 
+class OffsetTest(unittest.TestCase):
+    kw = dict(hours_since_change=10, day_change=0, setpoint_age_h=None, available=True)
+    good = {"stunden": 20, "empfehlung": "OK", "zwangsoffen": 0, "ventil_mittel": 80,
+            "abweichung": 1.2, "unter_soll": 0}
+
+    def test_throttle_overheated_room(self):
+        self.assertEqual(ab.decide_offset(self.good, 0, 0, {}, **self.kw)[:2], ("+", 0.5))
+
+    def test_unreachable_thermostat_does_nothing(self):
+        kw = {**self.kw, "available": False}
+        self.assertEqual(ab.decide_offset(self.good, 0, 0, {}, **kw)[0], "warten")
+
+    def test_daily_limit(self):
+        kw = {**self.kw, "day_change": 1.0}
+        self.assertEqual(ab.decide_offset(self.good, 0, 0, {}, **kw)[0], "warten")
+
+    def test_emergency_needs_raised_offset(self):
+        cold = [{"t": T0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
+        self.assertTrue(ab.emergency_room(cold, 1.0, 0.0, {}))
+        self.assertFalse(ab.emergency_room(cold, 0.0, 0.0, {}))
+
+
 if __name__ == "__main__":
     unittest.main()
