@@ -369,10 +369,19 @@ stehen echte Sollwerte (nicht 30,5 °C).
   (Thermostat drosselt früher). Raum ≥ 25 % der Zeit unter Soll → vorigen Schritt
   zurücknehmen; ist das Ventil schon offen und der Offset nicht erhöht, ist es ein
   Heizkurven-/Pumpenthema und es wird nur gemeldet.
-- **Begrenzungen:** je Raum ein Schritt pro 6 h, höchstens 1 K pro 24 h, Offset −1…+3 K,
+- **Begrenzungen:** je Raum ein Schritt pro 6 h, höchstens 1 K pro 24 h, Offset −3,5…+3,5 K (Gerätegrenzen),
   mindestens 6 Heizstunden Daten seit der letzten Änderung, höchstens 2 Räume je Durchgang,
   Raum pausiert 3 h nach manueller Sollwertänderung, bei nicht erreichbarem Thermostat
   passiert nichts.
+- **Manueller Ring (Stufe 1–7):** Reicht der Offset nicht (Obergrenze erreicht bei zu warmem
+  Raum bzw. Raum unterversorgt trotz offenem Ventil), steht in `offset_aktion` **Ring −** bzw.
+  **Ring +** mit der Zielstufe. Der Ring wird von Hand gedreht, die neue Stufe trägt man in
+  `number.abgleich_<raum>_voreinstellung` ein (1–7). Jede Änderung wird mit Datum dokumentiert
+  (`sensor.abgleich_<raum>_ring_verlauf`, Dashboard „Dokumentation Ring-Stufen“); danach beginnt
+  die Auswertung für den Raum neu. Ausgangslage: alle Ringe voll auf (Stufe 7).
+- **Sollwert-Prüfung:** Die Thermostate stehen auf der gewünschten Raumtemperatur statt 30,5 °C.
+  `sensor.abgleich_<raum>_soll_pruefung` meldet FEHLER, solange ein Thermostat >= 28 °C hat, und
+  vergleicht optional mit `"soll": <°C>` im Raum der Konfiguration.
 - **Notfall:** Ist ein Raum mit erhöhtem Offset 2 h lang > 1 K unter Soll, gehen alle Räume
   auf ihren Startoffset zurück und der Regler schaltet sich aus.
 - **Schalter:** `switch.abgleich_offset_regler` (aus = Trockenlauf, es werden nur

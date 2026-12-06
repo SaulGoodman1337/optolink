@@ -92,7 +92,8 @@ DEFAULTS = {
 UNDER_K = 0.5
 OVER_K = 1.0
 OFFSET_DEFAULTS = {
-    "min": -1.0, "max": 3.0, "step": 0.5,
+    "min": -3.5, "max": 3.5, "step": 0.5,   # device limits of the HM-CC-RT-DN
+    "ring_min": 1.0, "ring_max": 7.0,       # manual presetting ring 1-7
     "min_hours": 6.0,            # heating hours of data since the last change
     "step_interval_hours": 6.0,  # per room between two changes
     "daily_limit": 1.0,          # K of total change per room in 24 h
@@ -244,12 +245,26 @@ def last_change_age(series: Series, now: float) -> float | None:
     return None if last is None else (now - last) / 3600
 
 
+def _ring_advice(direction: int, ring: float | None, c: dict, why: str) -> tuple[str, float, str]:
+    """Ring hint; the second tuple member (offset) is unused for ring actions."""
+    name = "Ring +" if direction > 0 else "Ring -"
+    if ring is None:
+        return name, 0.0, f"{why}: manuelle Voreinstellung {'erhöhen' if direction > 0 else 'verkleinern'} (aktuelle Stufe fehlt, bitte im Dashboard eintragen)."
+    new = ring + direction
+    if direction < 0 and ring <= float(c["ring_min"]):
+        return "halten", 0.0, f"{why}, Ring schon auf Minimum {ring:g}: Heizkurve oder Auslegung prüfen."
+    new = min(max(new, float(c["ring_min"])), float(c["ring_max"]))
+    return name, 0.0, f"{why}: Voreinstellung von {ring:g} auf {new:g} {'erhöhen' if direction > 0 else 'verkleinern'}, danach Stufe im Dashboard eintragen."
+
+
 def decide_offset(res: dict, offset: float, start: float, cfg: dict, *,
                   hours_since_change: float, day_change: float,
-                  setpoint_age_h: float | None, available: bool) -> tuple[str, float, str]:
+                  setpoint_age_h: float | None, available: bool,
+                  ring: float | None = None) -> tuple[str, float, str]:
     """One thermostat-offset step: returns (aktion, neuer_offset, grund).
 
-    aktion: "+" / "-" (step), "halten" (nothing to do), "warten" (not allowed now).
+    aktion: "+" / "-" (step), "Ring -" / "Ring +" (offset cannot do it, the manual
+    presetting ring 1-7 should be turned), "halten" (nothing to do), "warten" (not allowed now).
     """
     c = {**OFFSET_DEFAULTS, **cfg}
     step = float(c["step"])
@@ -269,14 +284,16 @@ def decide_offset(res: dict, offset: float, start: float, cfg: dict, *,
     if dev is not None and dev > float(c["over_k"]) and (vm is None or vm >= float(c["valve_min"])):
         new = round(offset + step, 2)
         if new > float(c["max"]):
-            return "halten", offset, f"Raum {dev:+.1f} K über Soll, Offset-Obergrenze {float(c['max']):+g} K erreicht."
+            return _ring_advice(-1, ring, c, f"Raum {dev:+.1f} K über Soll, Offset-Obergrenze {float(c['max']):+g} K erreicht")
         return "+", new, f"Raum im Mittel {dev:+.1f} K über Soll bei Ventil {vm if vm is not None else 0:.0f} % offen: Thermostat früher drosseln."
     if under >= float(c["under_pct"]):
         if offset > start + 1e-9:
             return "-", round(offset - step, 2), f"Raum {under:.0f} % der Zeit unter Soll: vorigen Drosselschritt zurücknehmen."
         if offset - step >= float(c["min"]) - 1e-9 and vm is not None and vm < 90:
             return "-", round(offset - step, 2), f"Raum {under:.0f} % der Zeit unter Soll bei Ventil {vm:.0f} %: Thermostat öffnet früher."
-        return "halten", offset, "Raum unterversorgt, Ventil bereits offen: Heizkurve/Pumpe prüfen, kein Offset-Problem."
+        if ring is None or ring < float(c["ring_max"]):
+            return _ring_advice(+1, ring, c, f"Raum {under:.0f} % der Zeit unter Soll trotz offenem Ventil (Offset hilft nicht)")
+        return "halten", offset, "Raum unterversorgt, Ventil bereits offen, Ring auf Maximum: Heizkurve/Pumpe prüfen."
     return "halten", offset, "Raum im Zielbereich."
 
 
@@ -428,6 +445,8 @@ SENSORS = [
                                           "icon": "mdi:flag-checkered"}),
     ("offset_aktion", "Offset Aktion", {"icon": "mdi:swap-vertical"}),
     ("offset_grund", "Offset Begründung", {"icon": "mdi:text-box-outline"}),
+    ("ring_verlauf", "Ring-Dokumentation", {"icon": "mdi:notebook-edit-outline"}),
+    ("soll_pruefung", "Sollwert-Prüfung", {"icon": "mdi:thermometer-check"}),
     ("seit", "Auswertung seit", {"device_class": "timestamp", "entity_category": "diagnostic"}),
 ]
 GESAMT = [
@@ -460,7 +479,7 @@ def discovery_messages(base: str, rooms: list[dict], offset_enabled: bool = Fals
             "default_entity_id": f"number.abgleich_{rid}_voreinstellung",
             "state_topic": f"{base}/abgleich/{rid}/voreinstellung",
             "command_topic": f"{base}/abgleich/{rid}/voreinstellung/set",
-            "min": 0, "max": 8, "step": 0.5, "mode": "box", "icon": "mdi:knob",
+            "min": 1, "max": 7, "step": 0.5, "mode": "box", "icon": "mdi:knob",
             "availability_topic": avail, "device": DEVICE}))
     if offset_enabled:
         def switch(uid, name, topic, icon):
@@ -597,12 +616,15 @@ class Service:
         if rid not in {r["id"] for r in self.rooms}:
             return
         val = _num(msg.payload.decode(errors="replace").strip())
-        if val is None or not 0 <= val <= 8:
+        if val is None or not 1 <= val <= 7:
             return
         st = self.state.setdefault(rid, {})
         if st.get("stufe") == val:
             return
         st.update(stufe=val, geaendert=time.time(), vorher=st.get("stufe"))
+        log = st.setdefault("ring_log", [])
+        log.append([time.time(), st["vorher"], val])
+        del log[:-20]
         self._save_state()
         client.publish(f"{self.base}/abgleich/{rid}/voreinstellung", str(val), qos=1, retain=True)
         print(f"{rid}: Voreinstellung {st['vorher']} -> {val}, Auswertung neu ab jetzt", flush=True)
@@ -641,6 +663,7 @@ class Service:
                 res["_osamples"] = osamples
                 res["_setpoint_age"] = last_change_age(series_from_history(clim, "temperature"), end)
                 res["_available"] = bool(clim) and clim[-1].get("state") not in ("unavailable", "unknown")
+                res["_setpoint"] = _num(series_from_history(clim, "temperature").at(end))
             res["seit"] = dt.datetime.fromtimestamp(since, dt.timezone.utc).isoformat(timespec="seconds")
             results[r["id"]] = res
             if not self.ocfg:
@@ -652,7 +675,7 @@ class Service:
                 for k in [k for k in res if k.startswith("_")]:
                     res.pop(k)
                 st = self.state.get(rid) or {}
-                res.update({k: st.get(k2) for k, k2 in (("offset", "offset"), ("offset_start", "offset_start"),
+                res.update({k: st.get(k2) for k, k2 in (("ring_verlauf", "ring_verlauf"), ("soll_pruefung", "soll_pruefung"), ("offset", "offset"), ("offset_start", "offset_start"),
                                                         ("offset_aktion", "aktion"), ("offset_grund", "grund"))})
                 self.client.publish(f"{self.base}/abgleich/{rid}/state",
                                     json.dumps(res, ensure_ascii=False), qos=1, retain=True)
@@ -675,6 +698,24 @@ class Service:
             setpoint=series_from_history(clim, "temperature"), temp=temp,
             reference=series_from_history(hist.get(self.cfg["reference_setpoint"], [])),
             force_open_c=float(self.cfg["force_open_c"]))
+
+    def _soll_check(self, r, st, res):
+        sp = res.get("_setpoint")
+        goal = _num(r.get("soll"))
+        force = float(self.cfg["force_open_c"])
+        if sp is None:
+            txt = "Sollwert unbekannt (Thermostat nicht erreichbar)."
+        elif sp >= force:
+            txt = f"FEHLER: Thermostat steht auf {sp:g} °C (Zwangs-Offen). Bitte auf die Wunschtemperatur stellen."
+        elif goal is not None and abs(sp - goal) > 0.01:
+            txt = f"Abweichung: Thermostat {sp:g} °C, Wunsch {goal:g} °C."
+        else:
+            txt = f"OK: {sp:g} °C" + (f" (Wunsch {goal:g} °C)" if goal is not None else "")
+        st["soll_pruefung"] = txt
+        log = st.get("ring_log") or []
+        st["ring_verlauf"] = "; ".join(
+            f"{dt.datetime.fromtimestamp(t).strftime('%d.%m. %H:%M')} {a if a is not None else '?'}→{b:g}"
+            for t, a, b in log[-5:]) or "noch keine Änderung dokumentiert"
 
     def _set_action(self, st, aktion, grund):
         st["aktion"], st["grund"] = aktion, grund
@@ -740,11 +781,15 @@ class Service:
             osamples = res.get("_osamples") or []
             ores = evaluate(osamples, float(oc["min_hours"]))
             ores["zwangsoffen"] = res.get("zwangsoffen")
+            self._soll_check(r, st, res)
             aktion, new, grund = decide_offset(
                 ores, offsets[rid], st["offset_start"], oc, hours_since_change=hours,
                 day_change=sum(abs(c[1]) for c in hist_ch),
-                setpoint_age_h=res.get("_setpoint_age"), available=bool(res.get("_available")))
-            if aktion in ("+", "-"):
+                setpoint_age_h=res.get("_setpoint_age"), available=bool(res.get("_available")),
+                ring=st.get("stufe"))
+            if aktion in ("Ring +", "Ring -"):
+                pass  # hint only, rings are turned by hand
+            elif aktion in ("+", "-"):
                 if not live or not st.get("offset_frei"):
                     grund = "Vorschlag (Trockenlauf/nicht freigegeben): " + grund
                     aktion = f"Vorschlag {aktion}"
@@ -824,7 +869,10 @@ def self_test() -> int:
     good = {"stunden": 20, "empfehlung": "OK", "zwangsoffen": 0, "ventil_mittel": 80, "abweichung": 1.2, "unter_soll": 0}
     kw = dict(hours_since_change=10, day_change=0, setpoint_age_h=None, available=True)
     assert decide_offset(good, 0, 0, {}, **kw)[:2] == ("+", 0.5)
-    assert decide_offset(good, 3.0, 0, {}, **kw)[0] == "halten"            # upper bound
+    assert decide_offset(good, 3.5, 0, {}, **kw)[0] == "Ring -"            # offset exhausted -> ring
+    assert decide_offset(good, 3.5, 0, {}, ring=5, **kw)[0] == "Ring -"
+    assert decide_offset(good, 3.5, 0, {}, ring=1, **kw)[0] == "halten"    # ring already minimal
+    assert decide_offset(good, 3.0, 0, {}, **kw)[:2] == ("+", 3.5)         # device limit +3.5
     assert decide_offset(good, 0, 0, {}, **{**kw, "hours_since_change": 2})[0] == "warten"
     assert decide_offset(good, 0, 0, {}, **{**kw, "day_change": 1.0})[0] == "warten"
     assert decide_offset(good, 0, 0, {}, **{**kw, "setpoint_age_h": 1})[0] == "warten"
@@ -832,7 +880,8 @@ def self_test() -> int:
     assert decide_offset({**good, "zwangsoffen": 100}, 0, 0, {}, **kw)[0] == "warten"
     cold = {**good, "abweichung": -1.0, "unter_soll": 60, "ventil_mittel": 100}
     assert decide_offset(cold, 1.0, 0, {}, **kw)[:2] == ("-", 0.5)          # take step back
-    assert decide_offset(cold, 0, 0, {}, **kw)[0] == "halten"               # valve open: not an offset issue
+    assert decide_offset(cold, 0, 0, {}, ring=4, **kw)[0] == "Ring +"      # valve open: ring up
+    assert decide_offset(cold, 0, 0, {}, ring=7, **kw)[0] == "halten"      # ring maxed: curve/pump
     cold_s = [{"t": t0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
     assert emergency_room(cold_s, 1.0, 0.0, {}) and not emergency_room(cold_s, 0.0, 0.0, {})
     assert not emergency_room(cold_s[:10], 1.0, 0.0, {})
