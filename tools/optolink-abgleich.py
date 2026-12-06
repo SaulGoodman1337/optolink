@@ -403,7 +403,10 @@ def write_offset(ha_url: str, token: str, room: dict, channel: int, value: float
     ha_call(ha_url, token, "homematicip_local", "put_paramset",
             {"device_address": room["address"], "channel": channel, "paramset_key": "MASTER",
              "paramset": {"TEMPERATURE_OFFSET": value}, "wait_for_callback": 120})
-    return read_offset(ha_url, token, room, channel)
+    # HM-CC-RT-DN: MASTER is often not readable through homematicip_local (empty answer on
+    # the live system 2026-12-06), then the written value is taken as the new state.
+    back = read_offset(ha_url, token, room, channel)
+    return back if back is not None else value
 
 
 def load_config(path: str = CONFIG_FILE) -> dict:
@@ -736,8 +739,14 @@ class Service:
                     cur = read_offset(self.ha_url, token, r, int(r.get("channel", ch0)))
                 except Exception as exc:  # noqa: BLE001
                     print(f"{r['id']}: Offset lesen fehlgeschlagen: {exc!r}", flush=True)
+            st["offset_gelesen"] = cur is not None
+            if cur is None and res.get("_available"):
+                # MASTER not readable: keep the last written value, first value = configured start (0)
+                cur = st.get("offset")
+                if cur is None:
+                    cur = float(r.get("offset_start", 0.0))
             if cur is None:
-                self._set_action(st, "warten", "Thermostat nicht erreichbar oder Offset nicht lesbar.")
+                self._set_action(st, "warten", "Thermostat nicht erreichbar.")
                 continue
             if st.get("offset") is not None and abs(cur - st["offset"]) > 1e-9:
                 print(f"{r['id']}: Offset wurde extern auf {cur:+g} geändert (war {st['offset']:+g}), übernommen", flush=True)
@@ -809,6 +818,8 @@ class Service:
                     st["offset"], st["offset_geaendert"] = real, now
                     changes += 1
                     print(f"{rid}: Offset {offsets[rid]:+g} -> {real:+g} ({grund})", flush=True)
+            if not st.get("offset_gelesen"):
+                grund += " (Offset nicht lesbar: Schätzwert aus letztem Schreibvorgang/Startwert)"
             self._set_action(st, aktion, grund)
         self._save_state()
 
