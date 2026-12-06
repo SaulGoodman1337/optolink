@@ -1,30 +1,121 @@
 {
   "rooms": [
-    {"id": "wohnzimmer_links", "name": "Wohnzimmer links", "climate": "climate.wohnzimmer_links",
-     "valve": "sensor.wohnzimmer_links_ventil_offnungsgrad",
-     "temperature": "sensor.temperatursensorwohnzimmer_temperatur"},
-    {"id": "wohnzimmer_rechts", "name": "Wohnzimmer rechts", "climate": "climate.wohnzimmer_rechts",
-     "valve": "sensor.wohnzimmer_rechts_ventil_offnungsgrad",
-     "temperature": "sensor.temperatursensorwohnzimmer_temperatur"},
-    {"id": "flur", "name": "Flur", "climate": "climate.flur",
-     "valve": "sensor.flur_ventil_offnungsgrad", "temperature": "sensor.temperaturflur_temperature"},
-    {"id": "badezimmer", "name": "Badezimmer", "climate": "climate.badezimmer",
-     "valve": "sensor.badezimmer_ventil_offnungsgrad",
-     "temperature": "sensor.temperatur_badezimmer_temperature"},
-    {"id": "gaste_wc", "name": "Gäste-WC", "climate": "climate.gaste_wc",
-     "valve": "sensor.gaste_wc_ventil_offnungsgrad"},
-    {"id": "schlafzimmer", "name": "Schlafzimmer", "climate": "climate.schlafzimmer",
-     "valve": "sensor.schlafzimmer_ventil_offnungsgrad",
-     "temperature": "sensor.temperaturschlafzimmer_temperature"},
-    {"id": "buro", "name": "Büro", "climate": "climate.buro",
-     "valve": "sensor.buro_ventil_offnungsgrad"},
-    {"id": "dario", "name": "Dario", "climate": "climate.dario",
-     "valve": "sensor.dario_ventil_offnungsgrad", "temperature": "sensor.temperaturdario_temperature"}
+    {
+      "id": "wohnzimmer_links",
+      "name": "Wohnzimmer links",
+      "climate": "climate.wohnzimmer_links",
+      "valve": "sensor.wohnzimmer_links_ventil_offnungsgrad",
+      "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
+      "address": "OEQ1714288",
+      "channel": 4
+    },
+    {
+      "id": "wohnzimmer_rechts",
+      "name": "Wohnzimmer rechts",
+      "climate": "climate.wohnzimmer_rechts",
+      "valve": "sensor.wohnzimmer_rechts_ventil_offnungsgrad",
+      "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
+      "address": "OEQ1713652",
+      "channel": 4
+    },
+    {
+      "id": "flur",
+      "name": "Flur",
+      "climate": "climate.flur",
+      "valve": "sensor.flur_ventil_offnungsgrad",
+      "temperature": "sensor.temperaturflur_temperature",
+      "address": "MEQ0053690",
+      "channel": 4
+    },
+    {
+      "id": "badezimmer",
+      "name": "Badezimmer",
+      "climate": "climate.badezimmer",
+      "valve": "sensor.badezimmer_ventil_offnungsgrad",
+      "temperature": "sensor.temperatur_badezimmer_temperature"
+    },
+    {
+      "id": "gaste_wc",
+      "name": "Gäste-WC",
+      "climate": "climate.gaste_wc",
+      "valve": "sensor.gaste_wc_ventil_offnungsgrad",
+      "address": "MEQ0576045",
+      "channel": 4
+    },
+    {
+      "id": "schlafzimmer",
+      "name": "Schlafzimmer",
+      "climate": "climate.schlafzimmer",
+      "valve": "sensor.schlafzimmer_ventil_offnungsgrad",
+      "temperature": "sensor.temperaturschlafzimmer_temperature",
+      "address": "MEQ0575879",
+      "channel": 4
+    },
+    {
+      "id": "buro",
+      "name": "Büro",
+      "climate": "climate.buro",
+      "valve": "sensor.buro_ventil_offnungsgrad",
+      "address": "OEQ1713708",
+      "channel": 4
+    },
+    {
+      "id": "dario",
+      "name": "Dario",
+      "climate": "climate.dario",
+      "valve": "sensor.dario_ventil_offnungsgrad",
+      "temperature": "sensor.temperaturdario_temperature",
+      "address": "LEQ1204165",
+      "channel": 4
+    }
   ],
   "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
   "reference_setpoint": "sensor.vitodens_200_wb2a_heizkreis_m1_raumsolltemperatur_aktuell",
   "window_hours": 48,
   "min_hours": 12,
   "interval_minutes": 15,
-  "force_open_c": 28
+  "force_open_c": 28,
+  "offset": {
+    "enabled": false,
+    "freigegeben": [],
+    "limit_k": 3.5,
+    "step_k": 0.5,
+    "rooms": {
+      "wohnzimmer_links": {
+        "climate": "climate.wohnzimmer_links",
+        "address": "OEQ1714288",
+        "channel": 4
+      },
+      "wohnzimmer_rechts": {
+        "climate": "climate.wohnzimmer_rechts",
+        "address": "OEQ1713652",
+        "channel": 4
+      },
+      "flur": {
+        "climate": "climate.flur",
+        "address": "MEQ0053690",
+        "channel": 4
+      },
+      "gaste_wc": {
+        "climate": "climate.gaste_wc",
+        "address": "MEQ0576045",
+        "channel": 4
+      },
+      "schlafzimmer": {
+        "climate": "climate.schlafzimmer",
+        "address": "MEQ0575879",
+        "channel": 4
+      },
+      "buro": {
+        "climate": "climate.buro",
+        "address": "OEQ1713708",
+        "channel": 4
+      },
+      "dario": {
+        "climate": "climate.dario",
+        "address": "LEQ1204165",
+        "channel": 4
+      }
+    }
+  }
 }
