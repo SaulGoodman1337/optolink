@@ -122,13 +122,13 @@ class StepIntegrationTest(unittest.TestCase):
         svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0 + 14 * 3600)
         self.assertEqual(self.writes, [])
 
-    def test_offset_not_readable_uses_estimate(self):
+    def test_offset_not_readable_blocks_write(self):
         svc = self.make()
         ab.read_offset = lambda *a: None
         svc._offset_step({"a": self.res(), "b": self.res()}, T0, T0) if False else None
         svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
-        self.assertEqual(self.writes, [("X1", 0.5), ("X2", 0.5)])
-        self.assertIn("nicht lesbar", svc.state["a"]["grund"])
+        self.assertEqual(self.writes, [])      # unreadable -> never write blind
+        self.assertIn("gesperrt", svc.state["a"]["grund"])
 
     def test_unreachable(self):
         svc = self.make()

@@ -403,10 +403,9 @@ def write_offset(ha_url: str, token: str, room: dict, channel: int, value: float
     ha_call(ha_url, token, "homematicip_local", "put_paramset",
             {"device_address": room["address"], "channel": channel, "paramset_key": "MASTER",
              "paramset": {"TEMPERATURE_OFFSET": value}, "wait_for_callback": 120})
-    # HM-CC-RT-DN: MASTER is often not readable through homematicip_local (empty answer on
-    # the live system 2026-12-06), then the written value is taken as the new state.
-    back = read_offset(ha_url, token, room, channel)
-    return back if back is not None else value
+    # homematicip_local answers HTTP 200 even if the device write failed (error only in the
+    # HA log), so only a read-back counts as confirmation.
+    return read_offset(ha_url, token, room, channel)
 
 
 def load_config(path: str = CONFIG_FILE) -> dict:
@@ -802,6 +801,9 @@ class Service:
                 if not live or not st.get("offset_frei"):
                     grund = "Vorschlag (Trockenlauf/nicht freigegeben): " + grund
                     aktion = f"Vorschlag {aktion}"
+                elif not st.get("offset_gelesen"):
+                    aktion, grund = "warten", ("Schreiben gesperrt: Offset ist nicht lesbar, ein Schreibvorgang "
+                                               "ließe sich nicht bestätigen (homematicip_local meldet Fehler nur im Log).")
                 elif changes >= int(oc["max_changes_per_run"]):
                     aktion, grund = "warten", "Pro Durchgang höchstens " + str(oc["max_changes_per_run"]) + " Räume."
                 else:
