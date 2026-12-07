@@ -1,0 +1,17 @@
+[Unit]
+Description=Passive B7 night logger (reads Home Assistant states only, no Optolink traffic)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /opt/optolink-b7-logger/b7_logger.py
+Restart=always
+RestartSec=20
+Nice=10
+ProtectSystem=strict
+ReadWritePaths=/var/log/optolink-b7
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
