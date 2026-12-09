@@ -1,0 +1,4 @@
+# Feste Python-Abhängigkeiten der Splitter-venv (/opt/optolink/venv).
+# Stand = live auf dem LXC am 2026-12-09. Änderungen nur per PR.
+pyserial==3.5
+paho-mqtt==2.2.0

@@ -1,0 +1,123 @@
+name: Paket und apt-Repo
+
+# Baut optolink-splitter-ha als .deb.
+#   Pull Request   -> nur bauen, .deb als Artefakt zum Herunterladen
+#   Push auf main  -> bauen und im apt-Repo (GitHub Pages, Branch gh-pages)
+#                     unter "stable" veröffentlichen
+#   Push claude/** -> bauen und unter "testing" veröffentlichen (zum Testen
+#                     am LXC vor dem Merge; der LXC nutzt sonst "stable")
+# Signatur: mit dem Secret APT_GPG_PRIVATE_KEY (armored, ohne Passphrase).
+# Fehlt es, wird unsigniert veröffentlicht (LXC dann mit [trusted=yes]).
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - "claude/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apt-repo-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version bestimmen
+        id: ver
+        run: |
+          v="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}+g$(git rev-parse --short HEAD)"
+          [ "${GITHUB_REF_NAME}" = "main" ] || [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || v="${v/+g/~test+g}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Paket bauen
+        run: packaging/build-deb.sh "${{ steps.ver.outputs.version }}" dist
+      - name: Paketinhalt prüfen
+        run: |
+          deb=$(ls dist/*.deb)
+          dpkg-deb -I "$deb"
+          dpkg-deb -c "$deb" | grep -q 'usr/sbin/optolink-deploy'
+          dpkg-deb -c "$deb" | grep -q 'usr/share/optolink-splitter-ha/runtime/optolinkvs2_switch.py'
+          dpkg-deb -c "$deb" | grep -q 'usr/share/optolink-splitter-ha/tools/optolink-splitter-update.sh'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optolink-splitter-ha-deb
+          path: dist/*.deb
+          retention-days: 30
+
+  publish:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: optolink-splitter-ha-deb
+          path: dist
+      - name: gh-pages auschecken
+        run: |
+          if git ls-remote --exit-code origin gh-pages >/dev/null; then
+            git fetch origin gh-pages
+            git worktree add repo-pages origin/gh-pages
+          else
+            git worktree add --detach repo-pages
+            cd repo-pages && git checkout --orphan gh-pages && git rm -rfq . && cd ..
+          fi
+      - name: apt-Repo aktualisieren
+        env:
+          GPG_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          SUITE=testing; [ "${GITHUB_REF_NAME}" = "main" ] && SUITE=stable
+          cd repo-pages
+          mkdir -p "pool/$SUITE"
+          cp ../dist/*.deb "pool/$SUITE/"
+          # nur die letzten 15 Versionen je Kanal behalten (ältere stehen weiter
+          # in der Git-Historie von gh-pages)
+          ls -1t "pool/$SUITE"/*.deb | tail -n +16 | xargs -r rm -f
+          for arch in all amd64 arm64 i386 armhf; do
+            d="dists/$SUITE/main/binary-$arch"; mkdir -p "$d"
+            apt-ftparchive packages "pool/$SUITE" > "$d/Packages"
+            gzip -9nkf "$d/Packages"
+          done
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Origin=optolink \
+            -o APT::FTPArchive::Release::Label=optolink \
+            -o APT::FTPArchive::Release::Suite="$SUITE" \
+            -o APT::FTPArchive::Release::Codename="$SUITE" \
+            -o APT::FTPArchive::Release::Components=main \
+            -o APT::FTPArchive::Release::Architectures="all amd64 arm64 i386 armhf" \
+            release "dists/$SUITE" > "dists/$SUITE/Release.tmp"
+          mv "dists/$SUITE/Release.tmp" "dists/$SUITE/Release"
+          rm -f "dists/$SUITE/InRelease" "dists/$SUITE/Release.gpg"
+          if [ -n "${GPG_KEY:-}" ]; then
+            export GNUPGHOME="$(mktemp -d)"
+            echo "$GPG_KEY" | gpg --batch --import
+            gpg --batch --yes --clearsign -o "dists/$SUITE/InRelease" "dists/$SUITE/Release"
+            gpg --batch --yes --armor --detach-sign -o "dists/$SUITE/Release.gpg" "dists/$SUITE/Release"
+            echo "signiert"
+          else
+            echo "::warning::APT_GPG_PRIVATE_KEY fehlt, apt-Repo ist unsigniert"
+          fi
+          cp ../packaging/optolink-archive-keyring.asc optolink-archive-keyring.asc
+          touch .nojekyll
+          cat > index.html <<HTML
+          <!doctype html><meta charset="utf-8"><title>optolink apt</title>
+          <h1>optolink-splitter-ha apt-Repo</h1>
+          <p>Kanäle: stable (main), testing (Branches). Einrichtung: packaging/README.md im Repository.</p>
+          HTML
+          git add -A
+          git -c user.name="Daniel Kromberg" -c user.email="4953452+SaulGoodman1337@users.noreply.github.com" \
+            commit -q -m "apt: ${{ needs.build.outputs.version }} nach $SUITE" || { echo "nichts zu tun"; exit 0; }
+          for i in 1 2 3; do
+            git push origin HEAD:gh-pages && break
+            git fetch origin gh-pages && git rebase origin/gh-pages || exit 1
+          done

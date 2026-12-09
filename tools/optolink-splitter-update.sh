@@ -50,15 +50,35 @@ if systemctl is-active --quiet optolink-hybrid-continuous-canary.service; then
   die "Hybrid Canary aktiv: zuerst unabhaengige Rueckkehr zu VS1 pruefen."
 fi
 
-# Keep host packages current before changing the application runtime.
-info "Updating base system"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get upgrade -y
-ok "Base system updated"
+# OPTOLINK_DEB=1: Aufruf aus dem Debian-Paket (optolink-deploy im postinst).
+# Dann läuft dpkg bereits, apt darf hier nicht laufen, und die
+# Python-Abhängigkeiten werden nur auf die festen Versionen gebracht.
+OPTOLINK_DEB="${OPTOLINK_DEB:-0}"
+
+if [[ "$OPTOLINK_DEB" == "1" ]]; then
+  info "Debian package mode: skipping apt (dpkg is running)"
+else
+  # Keep host packages current before changing the application runtime.
+  info "Updating base system"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get upgrade -y
+  ok "Base system updated"
+fi
 
 info "Updating Python dependencies"
-runuser -u optolink -- "$APP_DIR/venv/bin/pip" install --upgrade pip setuptools wheel pyserial paho-mqtt websockets
+if [[ -n "$ROOT" && -f "$ROOT/packaging/requirements.txt" ]]; then
+  if ! runuser -u optolink -- "$APP_DIR/venv/bin/pip" install --disable-pip-version-check -q \
+       -r "$ROOT/packaging/requirements.txt"; then
+    if [[ "$OPTOLINK_DEB" == "1" ]]; then
+      die "Pinned Python dependencies could not be installed"
+    fi
+    warn "Pinned install failed, falling back to unpinned upgrade"
+    runuser -u optolink -- "$APP_DIR/venv/bin/pip" install --upgrade pyserial paho-mqtt
+  fi
+else
+  runuser -u optolink -- "$APP_DIR/venv/bin/pip" install --upgrade pip setuptools wheel pyserial paho-mqtt websockets
+fi
 ok "Python dependencies updated"
 
 # Copy immutable repository artifacts into their runtime locations. No helper
@@ -229,7 +249,15 @@ COMMUNITY_SCRIPTS_REF=$CS_REF
 COMMUNITY_SCRIPTS_TARGET=tools/optolink-splitter-update.sh
 EOF
 chmod 600 /etc/community-scripts-private.conf
-ln -sf /usr/local/lib/community-scripts/private-update.sh /usr/bin/update
+if [[ "$OPTOLINK_DEB" == "1" ]]; then
+  # Paketbetrieb: `update` = apt. Der alte Download-Weg bleibt als
+  # `update-legacy` erhalten (Notfall, z. B. wenn das apt-Repo ausfällt).
+  install_repo_file packaging/optolink-apt-update.sh /usr/local/lib/community-scripts/optolink-apt-update.sh 0755
+  ln -sf /usr/local/lib/community-scripts/optolink-apt-update.sh /usr/bin/update
+  ln -sf /usr/local/lib/community-scripts/private-update.sh /usr/bin/update-legacy
+else
+  ln -sf /usr/local/lib/community-scripts/private-update.sh /usr/bin/update
+fi
 
 ok "Optolink-Splitter + Home Assistant update completed"
 printf '\nChecks:\n' >&2

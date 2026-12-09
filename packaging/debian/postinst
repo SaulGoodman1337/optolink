@@ -1,0 +1,19 @@
+#!/bin/sh
+# Paketinhalt nach /opt/optolink usw. einspielen. Schlägt das fehl, hat
+# optolink-deploy die vorherige Version bereits wiederhergestellt; dpkg
+# meldet das Paket dann als nicht konfiguriert.
+set -e
+case "$1" in
+  configure)
+    if [ -f /etc/optolink/deb-deploy-off ]; then
+      echo "optolink-splitter-ha: /etc/optolink/deb-deploy-off vorhanden, nur ausgepackt (optolink-deploy --diff zum Vergleichen)."
+      exit 0
+    fi
+    if [ ! -f /opt/optolink/settings_ini.py ]; then
+      echo "optolink-splitter-ha: keine Splitter-Installation in /opt/optolink, nichts eingespielt."
+      exit 0
+    fi
+    /usr/sbin/optolink-deploy
+    ;;
+esac
+exit 0

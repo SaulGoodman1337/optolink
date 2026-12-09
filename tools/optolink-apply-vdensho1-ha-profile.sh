@@ -186,8 +186,25 @@ runtime_patch_files=(
   c_polllist.py
   optolinkvs2_switch.py
 )
+# Seit 2026-12: runtime/ im Repository enthält Upstream c1ee204 mit allen
+# Patches als Commits. Ist es vorhanden (Repo-Snapshot oder .deb-Payload),
+# werden diese Dateien direkt installiert; die Patcher unten laufen danach
+# nur noch als Prüfung (sie sind auf einem fertigen Baum ein No-op, siehe
+# tests/test_runtime_tree.py). Alle dabei ersetzten Dateien kommen ins
+# Backup und in den Rollback.
+runtime_tree=""
+if [[ -n "${COMMUNITY_SCRIPTS_ROOT:-}" && -f "${COMMUNITY_SCRIPTS_ROOT}/runtime/optolinkvs2_switch.py" ]]; then
+  runtime_tree="${COMMUNITY_SCRIPTS_ROOT}/runtime"
+  while IFS= read -r -d '' f; do
+    rel="$(basename "$f")"
+    [[ "$rel" == "pump_guard.py" || "$rel" == "fan_p06.py" ]] && continue
+    [[ " ${runtime_patch_files[*]} " == *" $rel "* ]] || runtime_patch_files+=("$rel")
+  done < <(find "$runtime_tree" -maxdepth 1 -name '*.py' -print0 | sort -z)
+fi
 for rel in "${runtime_patch_files[@]}"; do
-  cp -a "$APP_DIR/$rel" "$APP_DIR/$rel.bak-$STAMP"
+  if [[ -f "$APP_DIR/$rel" ]]; then
+    cp -a "$APP_DIR/$rel" "$APP_DIR/$rel.bak-$STAMP"
+  fi
 done
 had_pumpguard=0
 if [[ -f "$APP_DIR/pump_guard.py" ]]; then
@@ -244,6 +261,15 @@ rollback_profile() {
 }
 
 cp "$tmp" "$APP_DIR/homeassistant_poll_list.py"
+
+if [[ -n "$runtime_tree" ]]; then
+  echo "Installing patched runtime from $runtime_tree ..."
+  for rel in "${runtime_patch_files[@]}"; do
+    if [[ -f "$runtime_tree/$rel" ]]; then
+      install -m 0644 -o optolink -g optolink "$runtime_tree/$rel" "$APP_DIR/$rel"
+    fi
+  done
+fi
 
 echo "Applying validated read-only VS1 GFA runtime integration..."
 if ! "$APP_DIR/venv/bin/python" "$gfa_patcher_tmp" --apply; then
