@@ -1,0 +1,27 @@
+# Tuya Local watch: learns Tuya device IPs from LAN broadcasts (UDP 6666/6667),
+# corrects the host of Home Assistant tuya_local entries after an IP change and
+# publishes sensor.tuya_local_watch for the HA watchdog automation.
+# Independent of the Optolink port. Only runs when
+# /etc/optolink/tuya-local-watch.json exists. The Home Assistant token stays
+# root-only and is handed over through systemd credentials.
+
+[Unit]
+Description=Optolink host: Tuya Local watch (IP self-heal + diagnosis for Home Assistant)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/optolink/tuya-local-watch.json
+
+[Service]
+Type=simple
+User=optolink
+Group=optolink
+Environment=PYTHONUNBUFFERED=1
+StateDirectory=optolink-tuya-local-watch
+StateDirectoryMode=0750
+LoadCredential=ha-token:/etc/optolink/ha-token
+ExecStart=/usr/local/bin/optolink-tuya-local-watch
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -108,6 +108,7 @@ systemctl --no-pager --full status optolink-clock-sync.timer
 systemctl --no-pager --full status optolink-service-programs
 systemctl --no-pager --full status optolink-room-control
 systemctl --no-pager --full status optolink-mag-tpms
+systemctl --no-pager --full status optolink-tuya-local-watch
 optolink-maintenance status
 ```
 
@@ -172,6 +173,13 @@ MAG-Druck (BLE-Reifendruckkappe, siehe [home-assistant.md](home-assistant.md#9b-
 ```bash
 journalctl -u optolink-mag-tpms -n 50 --no-pager
 optolink-mag-tpms --self-test
+```
+
+Tuya-Local-Überwachung (IP-Selbstheilung, siehe [tuya-local.md](tuya-local.md)):
+
+```bash
+journalctl -u optolink-tuya-local-watch -n 50 --no-pager
+optolink-tuya-local-watch --dry   # 30 s lauschen, Diagnose ausgeben, nichts ändern
 ```
 
 Abgleich-Assistent (siehe [home-assistant.md](home-assistant.md#9c-abgleich-assistent-hydraulischer-abgleich)):
