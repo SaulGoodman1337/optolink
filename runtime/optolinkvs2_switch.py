@@ -34,6 +34,11 @@ from c_logging import viconnlog
 from c_polllist import poll_list
 import utils
 import wo1c_energy
+try:  # community-scripts: pump guard
+    import pump_guard
+except Exception as _pg_exc:  # never break the splitter
+    pump_guard = None
+    print(f"pump_guard not available: {_pg_exc}")
 import c_LoggingSerial
 
 # exit flag e.g. to stop endless loops
@@ -687,6 +692,16 @@ def main():
             logger.info("enter main loop")
             # community-scripts: optolink link recovery: init_protocol just succeeded
             last_vs1_comm = time.monotonic()
+            # community-scripts: pump guard: (re)bind the guard to the freshly opened port (P300 only)
+            pump_guard_obj = None
+            if(pump_guard is not None) and (not settings.vs1protocol) and (serVitoConnnect is None):
+                try:
+                    _pg_ser = serOptolink
+                    pump_guard_obj = pump_guard.get(settings, logger,
+                        lambda fc, a, n, d, _s=_pg_ser: vs12_adapter.do_request(_s, fc, a, n, d))  # type: ignore
+                except Exception as _pg_exc:
+                    logger.warning(f"pump_guard init failed: {_pg_exc}")
+                    pump_guard_obj = None
 
             # +++++++++++++++++++++++++++            
             # main loop - Sachen abarbeiten 
@@ -837,6 +852,13 @@ def main():
                     if(time.monotonic() > last_vs1_comm + 0.5):
                         retcode,_,_ = vs12_adapter.read_datapoint_ext(0xf8, 2, serOptolink)     # type: ignore
                         olbreath(retcode)
+                        did_secodary_request = True
+
+                # community-scripts: pump guard: at most one guard telegram per loop iteration
+                if(pump_guard_obj is not None):
+                    rc_guard = pump_guard_obj.tick()
+                    if(rc_guard is not None):
+                        olbreath(rc_guard)
                         did_secodary_request = True
 
                 # community-scripts: p300 runtime: P300 keep-alive when idle
