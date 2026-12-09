@@ -81,7 +81,14 @@ c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 user = getattr(settings, "mqtt_user", None)
 if user and ":" in user:
     u, p = user.split(":", 1); c.username_pw_set(u, p)
-c.on_message = lambda cl, ud, m: live.append(m.topic) if not m.retain else None
+base = topic[:-2]
+def on_message(cl, ud, m):
+    # nur echte Splitter-Werte zählen: <basis>/<datenpunkt>, nicht retained,
+    # keine Befehle/Antworten und keine Zusatzdienste (<basis>/<dienst>/...)
+    rest = m.topic[len(base) + 1:] if m.topic.startswith(base + "/") else ""
+    if not m.retain and rest and "/" not in rest and rest not in ("resp", "cmnd", "LWT"):
+        live.append(m.topic)
+c.on_message = on_message
 c.connect(host, int(port or 1883)); c.subscribe(topic); c.loop_start()
 end = time.time() + float(sys.argv[1])
 while time.time() < end and len(live) < 3:
