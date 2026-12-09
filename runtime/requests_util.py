@@ -184,37 +184,87 @@ def response_to_request(request, serViDev) -> tuple[int, bytearray, Any, str]:  
             retstr = f"{retcode};{val}"
             #data = bytearray()
 
-        elif((cmnd in ["read", "r"]) or ispollitem):  # "read;0x0804;1;0.1;False" or "r;0x2500;22;'b:0:1';0.1"
+        elif((cmnd in ["read", "r"]) or ispollitem):  # regular read or poll item
             # read +++++++++++++++++++
             addr = utils.get_int(parts[1])
-            if(addr in settings.w1sensors):
+
+            # community-scripts: a poll-item scale/type beginning with "gfa:"
+            # selects read-only VS1 GFA_READ 0x6B instead of Virtual_READ 0xF7.
+            # Example: ("FAST", "gfa_p06", 0x4006, 1, "gfa:30", False)
+            gfa_format = None
+            if ispollitem and numelms > 3 and isinstance(parts[3], str):
+                marker = str(parts[3])
+                if marker.lower().startswith("gfa:"):
+                    gfa_format = marker[4:] or "raw"
+
+            if gfa_format is not None:
+                # P80 (0x4050) is the local GFA branch identity.
+                global _community_gfa_p80_ok
+                try:
+                    gfa_p80_ok = _community_gfa_p80_ok
+                except NameError:
+                    _community_gfa_p80_ok = False
+                    gfa_p80_ok = False
+                if addr != 0x4050 and not gfa_p80_ok:
+                    retcode, data = 0xAF, bytearray()
+                else:
+                    retcode, addr, data = vs12_adapter.read_gfa_ext(addr, int(parts[2]), serViDev)
+                if addr == 0x4050:
+                    # Transient P80 transport failures keep the last validated identity.
+                    # A successful non-0x20 P80 read still revokes the guard immediately.
+                    if retcode == 1:
+                        _community_gfa_p80_ok = (
+                            len(data) == 1 and data[0] == 0x20
+                        )
+                        if not _community_gfa_p80_ok:
+                            logger.warning(
+                                "GFA P80 identity mismatch; suppressing productive GFA reads"
+                            )
+                if retcode == 1:
+                    signd = utils.get_bool(parts[4]) if numelms > 4 else False
+                    val = get_value(data, gfa_format, signd)
+                elif data:
+                    val = utils.arr2hexstr(data)
+                else:
+                    val = "?"
+            elif(addr in settings.w1sensors):
                 # 1wire sensor
                 retcode, val = onewire_util.read_w1sensor(addr)
                 val = w1values[addr].checked(val)
             else:
-                # Optolink item
+                # Optolink Virtual_READ item
                 retcode, addr, data = vs12_adapter.read_datapoint_ext(addr, int(parts[2]), serViDev)
                 if(retcode==1):
                     if(numelms > 3):
                         if(str(parts[3]).startswith('b:')):
-                            # parts: ['valname/read', addr, len, 'b:...', fact, signd]
                             val = perform_bytebit_filter_and_evaluate(data, parts)
                         else:
-                            # factor is parts[3]
-                            # eval signed
                             signd = False
                             if(numelms > 4):
                                 signd = utils.get_bool(parts[4])
-                            # now get value 
                             val = get_value(data, parts[3], signd)
                     else:
-                        # return raw
                         val = utils.arr2hexstr(data)
                 elif(data):
-                    # probably error message
-                    val = utils.arr2hexstr(data)  #f"{int.from_bytes(data, 'little')} ({utils.bbbstr(data)})"
+                    val = utils.arr2hexstr(data)
                 else:
                     val = "?"
+            retstr = get_retstr(retcode, addr, val)
+
+        elif(cmnd in ["gfaread", "gr"]):
+            # community-scripts: explicit read-only VS1 GFA_READ 0x6B.
+            # Syntax: gfaread;<addr>;1;[format];[signed]
+            addr = utils.get_int(parts[1])
+            rlen = int(parts[2])
+            frmat = parts[3] if numelms > 3 and parts[3] else "raw"
+            signd = utils.get_bool(parts[4]) if numelms > 4 else False
+            retcode, addr, data = vs12_adapter.read_gfa_ext(addr, rlen, serViDev)
+            if retcode == 1:
+                val = get_value(data, frmat, signd)
+            elif data:
+                val = utils.arr2hexstr(data)
+            else:
+                val = "?"
             retstr = get_retstr(retcode, addr, val)
 
         elif(cmnd in ["write", "w"]):  # "write;0x6300;1;48"

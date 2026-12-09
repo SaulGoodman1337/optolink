@@ -114,6 +114,67 @@ def read_datapoint_ext(addr:int, rdlen:int, ser:serial.Serial) -> tuple[int, int
     return receive_resp_telegr(rdlen, addr, ser)
 
 
+# community-scripts: read-only GFA_READ 0x6B
+# community-scripts: GFA fast-first gap and conservative retry gap
+GFA_FIRST_GAP_SECONDS = 0.025
+GFA_RETRY_GAP_SECONDS = 0.15
+
+def _wait_gfa_gap(gap_seconds: float) -> None:
+    # receive_resp_telegr() updates last_comm after every successful VS1
+    # response. First attempts may run at the fast global cadence while
+    # a retry gets the conservative hardware-tested recovery spacing.
+    remaining = (last_comm + gap_seconds) - time.monotonic()
+    if remaining > 0:
+        time.sleep(remaining)
+
+
+def _read_gfa_once(addr:int, rdlen:int, ser:serial.Serial, gap_seconds:float) -> tuple[int, int, bytearray]:
+    _wait_gfa_gap(gap_seconds)
+    outbuff = bytearray([0x6B, (addr >> 8) & 0xFF, addr & 0xFF, rdlen])
+
+    if sync_elapsed():
+        outbuff = bytearray([0x01]) + outbuff
+        if not re_init(ser):
+            return 0xFF, addr, bytearray()
+
+    ser.reset_input_buffer()
+    ser.write(outbuff)
+    return receive_resp_telegr(rdlen, addr, ser)
+
+
+def read_gfa_ext(addr:int, rdlen:int, ser:serial.Serial) -> tuple[int, int, bytearray]:
+    # Locally validated GFA targets P80/P06/P09/P87 are one byte.
+    # Refuse other lengths until they have their own hardware evidence.
+    if rdlen != 1:
+        return 0xFD, addr, bytearray()
+
+    retcode, retaddr, data = _read_gfa_once(
+        addr, rdlen, ser, GFA_FIRST_GAP_SECONDS
+    )
+
+    # Never publish raw 0xFF as a physical value. A first-attempt FF gets
+    # exactly one retry, but the retry waits for the conservative gap.
+    if retcode == 0x01 and len(data) == 1 and data[0] == 0xFF:
+        logger.warning(
+            f"GFA_READ 0x{addr:04X} returned FF on fast attempt; "
+            f"retrying once after {GFA_RETRY_GAP_SECONDS:.3f}s recovery gap"
+        )
+        retrycode, retryaddr, retrydata = _read_gfa_once(
+            addr, rdlen, ser, GFA_RETRY_GAP_SECONDS
+        )
+        if retrycode == 0x01 and len(retrydata) == 1 and retrydata[0] != 0xFF:
+            logger.info(f"GFA_READ 0x{addr:04X} recovered on FF retry")
+            return retrycode, retryaddr, retrydata
+        if retrycode == 0x01 and len(retrydata) == 1 and retrydata[0] == 0xFF:
+            logger.warning(f"GFA_READ 0x{addr:04X} returned FF; quarantined after retry")
+            return 0xFF, retryaddr, bytearray()
+        logger.warning(
+            f"GFA_READ 0x{addr:04X} retry failed with retcode 0x{retrycode:02X}; quarantined"
+        )
+        return retrycode, retryaddr, bytearray()
+
+    return retcode, retaddr, data
+
 def write_datapoint(addr:int, data:bytes, ser:serial.Serial) -> bool:
     retcode,_,_ = write_datapoint_ext(addr, data, ser)
     return (retcode == 0x01)

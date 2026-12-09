@@ -23,6 +23,12 @@ def read_datapoint_ext(addr:int, rdlen:int, ser:serial.Serial) -> tuple[int, int
         return optolinkvs1.read_datapoint_ext(addr, rdlen, ser)
 
 
+def read_gfa_ext(addr:int, rdlen:int, ser:serial.Serial) -> tuple[int, int, bytearray]:
+    # GFA_READ 0x6B is VS1/KW-only. Never switch protocols implicitly.
+    if VS2:
+        return 0xAF, addr, bytearray()
+    return optolinkvs1.read_gfa_ext(addr, rdlen, ser)
+
 def write_datapoint_ext(addr:int, data:bytes, ser:serial.Serial) -> tuple[int, int, bytearray]:
     if(VS2):
         return optolinkvs2.write_datapoint_ext(addr, data, ser)
