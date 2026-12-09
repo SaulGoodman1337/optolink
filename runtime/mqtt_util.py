@@ -39,6 +39,8 @@ command_callback = None
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
+    # optolink-splitter-ha: nach (Wieder-)Verbindung alles einmal neu senden
+    recent_posts.clear()
     # publish LWT online
     client.publish(settings.mqtt_topic + "/LWT" , "online", qos=0,  retain=True)
     # Subscribe to /set topics for writable datapoints
@@ -171,14 +173,23 @@ def publish_response(resp:str):
         if(verbose): print(ret)
 
 
+# optolink-splitter-ha: mit mqtt_no_redundant wird ein unveränderter Wert
+# trotzdem spätestens nach NO_REDUNDANT_REFRESH_S erneut gesendet (falls der
+# Broker ohne Persistenz neu startet und retained-Werte verliert).
+NO_REDUNDANT_REFRESH_S = 900
+recent_times = {}
+
+
 def publish_smart(topic, value, qos=0, retain=False):
     if mqtt_client:
         if(settings.mqtt_no_redundant):
-            # Publish only if the value changed
+            # Publish only if the value changed (or the refresh interval passed)
             last = recent_posts.get(topic, _sentinel)
-            if last == value:
+            now = time.monotonic()
+            if last == value and now - recent_times.get(topic, 0.0) < NO_REDUNDANT_REFRESH_S:
                 return
             recent_posts[topic] = value
+            recent_times[topic] = now
         ret = mqtt_client.publish(topic, value, qos=qos, retain=retain)
         if(verbose): print(ret)
 

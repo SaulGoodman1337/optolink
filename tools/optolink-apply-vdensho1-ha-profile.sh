@@ -410,16 +410,24 @@ for node in tree.body:
         values[name] = ast.literal_eval(node.value)
     except Exception:
         pass
-    if name in {"vs1protocol", "olbreath", "mqtt_retain"}:
+    if name in {"vs1protocol", "olbreath", "mqtt_retain", "mqtt_no_redundant"}:
         nodes[name] = node
 
 if values.get("port_vitoconnect") is not None:
     raise SystemExit("Permanent VS1/P300 requires port_vitoconnect=None; refusing profile activation.")
-if set(nodes) != {"vs1protocol", "olbreath", "mqtt_retain"}:
+if not {"vs1protocol", "olbreath", "mqtt_retain"} <= set(nodes):
     raise SystemExit("Could not uniquely locate vs1protocol, olbreath and mqtt_retain settings.")
 
+# mqtt_no_redundant=True: unveränderte Werte nicht erneut senden (gemessen
+# 2026-12-09: 66 % von 531 Nachrichten/min waren Wiederholungen). Werte sind
+# retained, HA und Broker behalten den letzten Stand. Nur setzen, wenn die
+# Zeile in settings_ini.py existiert (Upstream-Default ist False).
+managed = [("vs1protocol", use_vs1), ("olbreath", 0.025), ("mqtt_retain", True)]
+if "mqtt_no_redundant" in nodes:
+    managed.append(("mqtt_no_redundant", True))
+
 lines = src.splitlines(keepends=True)
-for name, value in (("vs1protocol", use_vs1), ("olbreath", 0.025), ("mqtt_retain", True)):
+for name, value in managed:
     node = nodes[name]
     if node.lineno != getattr(node, "end_lineno", node.lineno):
         raise SystemExit(f"{name} must be a one-line top-level assignment.")
