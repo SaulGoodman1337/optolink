@@ -6230,6 +6230,124 @@ views:
           name: Büro
         - entity: sensor.abgleich_dario_abweichung
           name: Dario
+    - type: grid
+      column_span: 4
+      cards:
+      - type: heading
+        heading: Offset-Regler (automatischer Abgleich über Thermostat-Offset)
+        heading_style: title
+        icon: mdi:auto-fix
+      - type: markdown
+        content: '**Erinnerung vor dem ersten Lauf:** An allen Heizkörpern die manuelle Voreinstellung (Ring) **voll auf** stellen (Stufe 7) und die Stufe oben in der Tabelle „Ring (manuell 1-7)“ eintragen. Alle Thermostate auf die **gewünschte Raumtemperatur** stellen (nicht 30,5 °C); die Spalte Soll-Prüfung zeigt FEHLER, solange ein Thermostat noch zwangsweise offen steht. Reicht der Offset (−3,5…+3,5 K) nicht, steht in „Aktion“ Ring + / Ring −: dann den Ring von Hand um die genannte Stufe ändern und die neue Stufe eintragen.'
+      - type: tile
+        entity: switch.abgleich_offset_regler
+        name: Offset-Regler aktiv (aus = Trockenlauf, nur Vorschläge)
+      - type: markdown
+        content: '| Raum | Ring (manuell 1-7) | Offset (−3,5…+3,5 K) | Start | Aktion | Begründung | Soll-Prüfung |
+
+          |---|---|---|---|---|---|---|
+
+          {% set p = ''sensor.abgleich_wohnzimmer_links_'' %}| Wohnzimmer links | {{ states(''number.abgleich_wohnzimmer_links_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_wohnzimmer_rechts_'' %}| Wohnzimmer rechts | {{ states(''number.abgleich_wohnzimmer_rechts_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_flur_'' %}| Flur | {{ states(''number.abgleich_flur_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_badezimmer_'' %}| Badezimmer | {{ states(''number.abgleich_badezimmer_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_gaste_wc_'' %}| Gäste-WC | {{ states(''number.abgleich_gaste_wc_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_schlafzimmer_'' %}| Schlafzimmer | {{ states(''number.abgleich_schlafzimmer_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_buro_'' %}| Büro | {{ states(''number.abgleich_buro_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |
+
+          {% set p = ''sensor.abgleich_dario_'' %}| Dario | {{ states(''number.abgleich_dario_voreinstellung'') }} | {{ states(p ~ ''offset'') }} K | {{ states(p ~ ''offset_start'') }} K | **{{ states(p ~ ''offset_aktion'') }}** | {{ states(p ~ ''offset_grund'') }} | {{ states(p ~ ''soll_pruefung'') }} |'
+      - type: markdown
+        title: Dokumentation Ring-Stufen
+        content: '| Raum | Ring-Dokumentation (Datum Alt→Neu) |
+
+          |---|---|
+
+          | Wohnzimmer links | {{ states(''sensor.abgleich_wohnzimmer_links_ring_verlauf'') }} |
+
+          | Wohnzimmer rechts | {{ states(''sensor.abgleich_wohnzimmer_rechts_ring_verlauf'') }} |
+
+          | Flur | {{ states(''sensor.abgleich_flur_ring_verlauf'') }} |
+
+          | Badezimmer | {{ states(''sensor.abgleich_badezimmer_ring_verlauf'') }} |
+
+          | Gäste-WC | {{ states(''sensor.abgleich_gaste_wc_ring_verlauf'') }} |
+
+          | Schlafzimmer | {{ states(''sensor.abgleich_schlafzimmer_ring_verlauf'') }} |
+
+          | Büro | {{ states(''sensor.abgleich_buro_ring_verlauf'') }} |
+
+          | Dario | {{ states(''sensor.abgleich_dario_ring_verlauf'') }} |'
+      - type: tile
+        entity: number.abgleich_wohnzimmer_links_voreinstellung
+        name: Wohnzimmer links Ring-Stufe
+      - type: tile
+        entity: number.abgleich_wohnzimmer_rechts_voreinstellung
+        name: Wohnzimmer rechts Ring-Stufe
+      - type: tile
+        entity: number.abgleich_flur_voreinstellung
+        name: Flur Ring-Stufe
+      - type: tile
+        entity: number.abgleich_badezimmer_voreinstellung
+        name: Badezimmer Ring-Stufe
+      - type: tile
+        entity: number.abgleich_gaste_wc_voreinstellung
+        name: Gäste-WC Ring-Stufe
+      - type: tile
+        entity: number.abgleich_schlafzimmer_voreinstellung
+        name: Schlafzimmer Ring-Stufe
+      - type: tile
+        entity: number.abgleich_buro_voreinstellung
+        name: Büro Ring-Stufe
+      - type: tile
+        entity: number.abgleich_dario_voreinstellung
+        name: Dario Ring-Stufe
+      - type: tile
+        entity: switch.abgleich_wohnzimmer_links_offset_frei
+        name: Wohnzimmer links freigegeben
+      - type: tile
+        entity: switch.abgleich_wohnzimmer_rechts_offset_frei
+        name: Wohnzimmer rechts freigegeben
+      - type: tile
+        entity: switch.abgleich_flur_offset_frei
+        name: Flur freigegeben
+      - type: tile
+        entity: switch.abgleich_gaste_wc_offset_frei
+        name: Gäste-WC freigegeben
+      - type: tile
+        entity: switch.abgleich_schlafzimmer_offset_frei
+        name: Schlafzimmer freigegeben
+      - type: tile
+        entity: switch.abgleich_buro_offset_frei
+        name: Büro freigegeben
+      - type: tile
+        entity: switch.abgleich_dario_offset_frei
+        name: Dario freigegeben
+      - type: history-graph
+        title: Thermostat-Offset 7 Tage
+        hours_to_show: 168
+        entities:
+        - entity: sensor.abgleich_wohnzimmer_links_offset
+          name: Wohnzimmer links
+        - entity: sensor.abgleich_wohnzimmer_rechts_offset
+          name: Wohnzimmer rechts
+        - entity: sensor.abgleich_flur_offset
+          name: Flur
+        - entity: sensor.abgleich_badezimmer_offset
+          name: Badezimmer
+        - entity: sensor.abgleich_gaste_wc_offset
+          name: Gäste-WC
+        - entity: sensor.abgleich_schlafzimmer_offset
+          name: Schlafzimmer
+        - entity: sensor.abgleich_buro_offset
+          name: Büro
+        - entity: sensor.abgleich_dario_offset
+          name: Dario
 
   - title: Diagnose
     path: diagnose
