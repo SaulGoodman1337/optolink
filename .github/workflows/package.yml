@@ -62,6 +62,8 @@ jobs:
         with:
           name: optolink-splitter-ha-deb
           path: dist
+      - name: apt-ftparchive installieren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils
       - name: gh-pages auschecken
         run: |
           if git ls-remote --exit-code origin gh-pages >/dev/null; then
