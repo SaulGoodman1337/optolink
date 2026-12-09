@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import socket
 import sys
-import tempfile
 import threading
 import time
 import unittest
@@ -17,7 +16,6 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from handover_acceleration.continuous_runtime import (
     LocalDemandControl, DemandControlRejected,
 )
-from handover_acceleration.scheduler import ReadKind
 from test_wb2a_on_demand_runtime import DemandRuntimeTests
 
 ROOT=Path(__file__).resolve().parents[1]

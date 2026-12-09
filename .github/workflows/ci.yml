@@ -1,0 +1,65 @@
+name: CI
+
+# Vollständige Prüfung bei jedem PR und jedem Push auf main:
+# alle Unit-Tests, statische Prüfung (ruff), Shell-Skripte (shellcheck,
+# bash -n), Kompilierbarkeit aller Python-Dateien und die Dashboard-YAMLs.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: "Tests – Python ${{ matrix.python }}"
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 = Debian 13 auf dem LXC, 3.11 = älteste unterstützte Version
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Alle Unit-Tests
+        run: python -m unittest discover -s tests
+      - name: Archivierte Tests (MAG-TPMS)
+        run: python -m unittest archiv/mag-tpms/test_mag_tpms.py
+
+  lint:
+    name: Statische Prüfung
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Werkzeuge installieren
+        run: python -m pip install --disable-pip-version-check ruff==0.16.9 shellcheck-py==0.11.0.1 pyyaml
+      - name: ruff (Syntax und Pyflakes)
+        run: ruff check .
+      - name: Python kompilierbar
+        run: python -m compileall -q tools config tests archiv
+      - name: bash -n
+        run: for f in tools/*.sh install/*.sh ct/*.sh; do bash -n "$f"; done
+      - name: shellcheck (Warnungen)
+        run: shellcheck -S warning -e SC1090 tools/*.sh install/*.sh ct/*.sh
+      - name: Dashboard-YAML lesbar
+        run: |
+          python - <<'PY'
+          import yaml, glob
+          class Loader(yaml.SafeLoader):
+              pass
+          # HA-Tags wie !include oder !secret nur durchreichen
+          Loader.add_multi_constructor("", lambda loader, suffix, node: None)
+          for path in sorted(glob.glob("config/optolink-splitter/*.yaml")):
+              yaml.load(open(path, encoding="utf-8"), Loader=Loader)
+              print("ok", path)
+          PY
