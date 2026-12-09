@@ -70,6 +70,7 @@ msg_info "Installing dependencies"
 $STD apt-get install -y \
   ca-certificates \
   curl \
+  openssl \
   git \
   python3 \
   python3-venv
@@ -159,6 +160,10 @@ cs_repo_fetch tools/optolink-abgleich.py /usr/local/bin/optolink-abgleich
 chmod 755 /usr/local/bin/optolink-abgleich
 chown root:root /usr/local/bin/optolink-abgleich
 /usr/local/bin/optolink-abgleich --self-test
+cs_repo_fetch tools/optolink-tuya-local-watch.py /usr/local/bin/optolink-tuya-local-watch
+chmod 755 /usr/local/bin/optolink-tuya-local-watch
+chown root:root /usr/local/bin/optolink-tuya-local-watch
+/usr/local/bin/optolink-tuya-local-watch --self-test
 
 
 
@@ -195,6 +200,9 @@ chown root:root /etc/systemd/system/optolink-mag-tpms.service
 cs_repo_fetch config/optolink-splitter/optolink-abgleich.service /etc/systemd/system/optolink-abgleich.service
 chmod 644 /etc/systemd/system/optolink-abgleich.service
 chown root:root /etc/systemd/system/optolink-abgleich.service
+cs_repo_fetch config/optolink-splitter/optolink-tuya-local-watch.service /etc/systemd/system/optolink-tuya-local-watch.service
+chmod 644 /etc/systemd/system/optolink-tuya-local-watch.service
+chown root:root /etc/systemd/system/optolink-tuya-local-watch.service
 
 cs_repo_fetch config/optolink-splitter/vcontrol-mapping.md /root/optolink-vcontrol-mapping.md
 
