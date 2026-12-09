@@ -592,17 +592,17 @@ poll_list = {
                 {
                     "name": "pumpensteuerung_kessel_unter_soll",
                     "state_topic": "{mqtt_base}/pump_guard/status",
-                    "value_template": "{{ value_json.unter_soll if value_json.unter_soll is not none else 'unknown' }}",
+                    "value_template": "{{ value_json.unter_soll if value_json.unter_soll is not none else 'None' }}",
                 },
                 {
                     "name": "pumpensteuerung_abgas_spreizung",
                     "state_topic": "{mqtt_base}/pump_guard/status",
-                    "value_template": "{{ value_json.spreizung if value_json.spreizung is not none else 'unknown' }}",
+                    "value_template": "{{ value_json.spreizung if value_json.spreizung is not none else 'None' }}",
                 },
                 {
                     "name": "pumpensteuerung_gelernte_startschwelle",
                     "state_topic": "{mqtt_base}/pump_guard/status",
-                    "value_template": "{{ value_json.start_schwelle | default('unknown') }}",
+                    "value_template": "{{ value_json.start_schwelle | default('None') }}",
                     "json_attributes_topic": "{mqtt_base}/pump_guard/status",
                     "json_attributes_template": "{{ {'start_werte': value_json.start_werte | default([]), 'starts': value_json.starts | default(0)} | tojson }}",
                 },
@@ -619,7 +619,7 @@ poll_list = {
                 {
                     "name": "pumpensteuerung_gelernte_ausschalttemperatur",
                     "state_topic": "{mqtt_base}/pump_guard/status",
-                    "value_template": "{{ value_json.aus_temp if value_json.aus_temp is not none else 'unknown' }}",
+                    "value_template": "{{ value_json.aus_temp if value_json.aus_temp is not none else 'None' }}",
                     "json_attributes_topic": "{mqtt_base}/pump_guard/status",
                     "json_attributes_template": "{{ {'aus_werte': value_json.aus_werte | default([]), 'kurve_wert': value_json.kurve_wert} | tojson }}",
                 },
@@ -636,12 +636,12 @@ poll_list = {
                 {
                     "name": "pumpensteuerung_ram_e7",
                     "state_topic": "{mqtt_base}/pump_guard/status",
-                    "value_template": "{{ value_json.ram_e7 if value_json.ram_e7 is not none else 'unknown' }}",
+                    "value_template": "{{ value_json.ram_e7 if value_json.ram_e7 is not none else 'None' }}",
                 },
                 {
                     "name": "pumpensteuerung_ram_e6",
                     "state_topic": "{mqtt_base}/pump_guard/status",
-                    "value_template": "{{ value_json.ram_e6 if value_json.ram_e6 is not none else 'unknown' }}",
+                    "value_template": "{{ value_json.ram_e6 if value_json.ram_e6 is not none else 'None' }}",
                 },
             ],
         },
@@ -729,7 +729,7 @@ poll_list = {
                 {
                     "name": "geblaesedrehzahl_messzeit",
                     "state_topic": "{mqtt_base}/fan_p06/status",
-                    "value_template": "{{ value_json.measured_at if value_json.measured_at else 'unknown' }}",
+                    "value_template": "{{ value_json.measured_at if value_json.measured_at else 'None' }}",
                 },
             ],
         },
@@ -744,7 +744,7 @@ poll_list = {
                 {
                     "name": "geblaesedrehzahl_fensterdauer",
                     "state_topic": "{mqtt_base}/fan_p06/status",
-                    "value_template": "{{ value_json.window_ms if value_json.window_ms is not none else 'unknown' }}",
+                    "value_template": "{{ value_json.window_ms if value_json.window_ms is not none else 'None' }}",
                 },
             ],
         },
