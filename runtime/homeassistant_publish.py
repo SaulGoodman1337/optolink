@@ -330,14 +330,18 @@ def publish_ha_discovery():
                 else:
                     length = item.get("length", 1)
 
-                if dpaddr_str is not None:
-                    for key, value in list(discovery_config.items()):
-                        if isinstance(value, str):
-                            if "%DpAddr%" in value or "%Length%" in value:
-                                discovery_config[key] = (
-                                    value.replace("%DpAddr%", dpaddr_str)
-                                         .replace("%Length%", str(length))
-                                )
+                # community-scripts: expand mqtt topic placeholders
+                for key, value in list(discovery_config.items()):
+                    if isinstance(value, str):
+                        value = value.replace("{mqtt_base}", mqtt_base)
+                        if settings.mqtt_listen is not None:
+                            value = value.replace("%mqtt_listen%", settings.mqtt_listen)
+                        if dpaddr_str is not None and ("%DpAddr%" in value or "%Length%" in value):
+                            value = (
+                                value.replace("%DpAddr%", dpaddr_str)
+                                     .replace("%Length%", str(length))
+                            )
+                        discovery_config[key] = value
 
                 if domain != "button":
                     has_state_topics = any(k.endswith("_state_topic") for k in discovery_config.keys())

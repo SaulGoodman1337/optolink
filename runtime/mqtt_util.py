@@ -279,8 +279,13 @@ def handle_set_topic(topic, payload):
         logger.debug(f"Generated write command: {write_cmd}")
         cmnd_queue.append(write_cmd)
 
-        # Ensure the affected datapoint will be refreshed quite soon
-        force_delayed(list_index, settings.readback_delay_set)
+        # community-scripts: staged writable readback
+        # Some controller states briefly expose the requested value, then
+        # settle, or apply only after several seconds. Publish the real state
+        # as soon as possible and confirm it again after settling.
+        delays = (0.25, 1.0, 2.5, 5.0)
+        for delay in delays:
+            force_delayed(list_index, delay)
 
     except: #Exception as e:
         logger.exception(f"handle_set_topic {topic}, {payload}")
