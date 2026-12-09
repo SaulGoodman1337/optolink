@@ -1,0 +1,79 @@
+# Home Assistant automation "Tuya Local Watchdog (Reload + Push)"
+# Live in HA since 2026-12-09 (id tuya_local_watchdog, entity
+# automation.tuya_local_watchdog_reload_push). Needs the helper
+# input_text.tuya_local_gemeldet (max 255) and sensor.tuya_local_watch from
+# optolink-tuya-local-watch on the splitter host (diagnosis in the push text).
+# See docs/tuya-local.md.
+id: tuya_local_watchdog
+alias: Tuya Local Watchdog (Reload + Push)
+description: >-
+  Tuya-Local-Gerät 3 min unavailable -> Reload des Eintrags (max. alle 15 min),
+  nach 5 min noch offline -> Push mit Diagnose aus sensor.tuya_local_watch.
+  Push bei Wiederkehr. Gemeldete Geräte in input_text.tuya_local_gemeldet.
+mode: single
+max_exceeded: silent
+triggers:
+  - trigger: template
+    id: offline
+    for: {minutes: 3}
+    value_template: "{{ integration_entities('tuya_local') | select('is_state', 'unavailable') | list | count > 0 }}"
+  - trigger: time_pattern
+    id: periodisch
+    minutes: /15
+  - trigger: template
+    id: wieder_da
+    for: {minutes: 2}
+    value_template: "{{ integration_entities('tuya_local') | select('is_state', 'unavailable') | list | count == 0 }}"
+conditions: []
+actions:
+  - variables:
+      # one unavailable entity per device -> reload_config_entry reloads that entry
+      reload_ents: >-
+        {% set ns = namespace(d=[], e=[]) %}{% for x in integration_entities('tuya_local') if is_state(x, 'unavailable') %}{% set d = device_id(x) %}{% if d and d not in ns.d %}{% set ns.d = ns.d + [d] %}{% set ns.e = ns.e + [x] %}{% endif %}{% endfor %}{{ ns.e }}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ reload_ents | count == 0 }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ states('input_text.tuya_local_gemeldet') not in ['', 'unknown', 'unavailable'] }}"
+            then:
+              - action: notify.mobile_app_pixel_8_pro
+                data:
+                  title: Tuya Local wieder online
+                  message: "{{ states('input_text.tuya_local_gemeldet') }} ist wieder erreichbar."
+                  data: {tag: tuya-local-watchdog}
+              - action: input_text.set_value
+                target: {entity_id: input_text.tuya_local_gemeldet}
+                data: {value: ""}
+    default:
+      - action: homeassistant.reload_config_entry
+        data:
+          entity_id: "{{ reload_ents }}"
+        continue_on_error: true
+      - delay: {minutes: 5}
+      - variables:
+          still: >-
+            {% set ns = namespace(d=[], e=[]) %}{% for x in integration_entities('tuya_local') if is_state(x, 'unavailable') %}{% set d = device_id(x) %}{% if d and d not in ns.d %}{% set ns.d = ns.d + [d] %}{% set ns.e = ns.e + [x] %}{% endif %}{% endfor %}{{ ns.e }}
+      - variables:
+          still_names: >-
+            {% set ns = namespace(n=[]) %}{% for x in still %}{% set d = device_id(x) %}{% set ns.n = ns.n + [device_attr(d, 'name_by_user') or device_attr(d, 'name') or x] %}{% endfor %}{{ ns.n }}
+      - if:
+          - condition: template
+            value_template: "{{ still | count > 0 and (still_names | join(', '))[:250] != states('input_text.tuya_local_gemeldet') }}"
+        then:
+          - variables:
+              diag: >-
+                {% set t = {'kein_broadcast': 'sendet keine LAN-Broadcasts, Strom/WLAN prüfen',
+                'key_verdacht': 'im LAN da, Verbindung klappt nicht: Local Key vermutlich geändert, Gerät in Tuya Local neu einlesen',
+                'ip_abweichend': 'IP geändert, wird automatisch korrigiert', 'offline_kurz': 'erst kurz offline', 'ok': 'ok'} %}{% set ns = namespace(o=[]) %}{% for n in still_names %}{% set g = (state_attr('sensor.tuya_local_watch', 'geraete') or []) | selectattr('name', 'eq', n) | list | first | default({}) %}{% set ns.o = ns.o + [n ~ ': ' ~ t.get(g.diagnose, 'keine Diagnose vom Watch-Dienst') ~ (' (IP lt. Broadcast ' ~ g.broadcast_ip ~ ', eingetragen ' ~ g.host ~ ')' if g.broadcast_ip else '')] %}{% endfor %}{{ ns.o | join('\n') }}
+          - action: notify.mobile_app_pixel_8_pro
+            data:
+              title: Tuya Local offline
+              message: "Trotz Reload offline:\n{{ diag }}"
+              data: {tag: tuya-local-watchdog}
+          - action: input_text.set_value
+            target: {entity_id: input_text.tuya_local_gemeldet}
+            data:
+              value: "{{ (still_names | join(', '))[:250] }}"

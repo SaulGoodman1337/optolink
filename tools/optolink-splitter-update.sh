@@ -83,6 +83,8 @@ install_repo_file tools/optolink-mag-tpms.py /usr/local/bin/optolink-mag-tpms 07
 /usr/local/bin/optolink-mag-tpms --self-test
 install_repo_file tools/optolink-abgleich.py /usr/local/bin/optolink-abgleich 0755
 /usr/local/bin/optolink-abgleich --self-test
+install_repo_file tools/optolink-tuya-local-watch.py /usr/local/bin/optolink-tuya-local-watch 0755
+/usr/local/bin/optolink-tuya-local-watch --self-test
 
 ln -sf /usr/local/bin/optolink-debug /usr/bin/optolink-debug
 ln -sf /usr/local/bin/optolink-party-test /usr/bin/optolink-party-test
@@ -101,6 +103,7 @@ install_repo_file config/optolink-splitter/optolink-service-programs.service /et
 install_repo_file config/optolink-splitter/optolink-room-control.service /etc/systemd/system/optolink-room-control.service 0644
 install_repo_file config/optolink-splitter/optolink-mag-tpms.service /etc/systemd/system/optolink-mag-tpms.service 0644
 install_repo_file config/optolink-splitter/optolink-abgleich.service /etc/systemd/system/optolink-abgleich.service 0644
+install_repo_file config/optolink-splitter/optolink-tuya-local-watch.service /etc/systemd/system/optolink-tuya-local-watch.service 0644
 install_repo_file config/optolink-splitter/vcontrol-mapping.md /root/optolink-vcontrol-mapping.md 0644
 
 touch "$APP_DIR/.maintenance.lock"
@@ -221,6 +224,21 @@ else
   info "Abgleich-Assistent not configured (/etc/optolink/abgleich.json)"
 fi
 
+# Optional Tuya Local watch (IP self-heal for Home Assistant tuya_local).
+# Runs only when /etc/optolink/tuya-local-watch.json exists.
+info "Configuring Tuya Local watch"
+if [[ -f /etc/optolink/tuya-local-watch.json && -f /etc/optolink/ha-token ]]; then
+  systemctl enable optolink-tuya-local-watch.service >/dev/null 2>&1 || true
+  if systemctl restart optolink-tuya-local-watch.service; then
+    ok "Tuya Local watch active"
+  else
+    warn "Tuya Local watch failed to start"
+  fi
+else
+  systemctl disable --now optolink-tuya-local-watch.service >/dev/null 2>&1 || true
+  info "Tuya Local watch not configured (/etc/optolink/tuya-local-watch.json)"
+fi
+
 # Make future `update` invocations stay on this production branch.
 info "Persisting production update channel"
 install_repo_file tools/private-update.sh /usr/local/lib/community-scripts/private-update.sh 0755
@@ -243,5 +261,6 @@ printf '  systemctl status optolink-service-programs --no-pager\n' >&2
 printf '  systemctl status optolink-room-control --no-pager\n' >&2
 printf '  systemctl status optolink-mag-tpms --no-pager\n' >&2
 printf '  systemctl status optolink-abgleich --no-pager\n' >&2
+printf '  systemctl status optolink-tuya-local-watch --no-pager\n' >&2
 printf '  journalctl -u optolink-clock-sync.service -n 20 --no-pager\n' >&2
 printf '  optolink-maintenance status\n' >&2
