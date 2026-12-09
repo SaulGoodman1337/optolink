@@ -20,14 +20,17 @@ Konfiguration bleibt unberührt: `/etc/optolink/*`, `/opt/optolink/settings_ini.
 
 ## Einrichtung am LXC (einmalig)
 
+Das Repo ist der Branch `gh-pages`, ausgeliefert über raw.githubusercontent.com
+(GitHub Pages muss dafür nicht aktiviert sein).
+
 ```bash
 # Schlüssel (sobald das Repo signiert ist)
-curl -fsSL https://saulgoodman1337.github.io/optolink/optolink-archive-keyring.asc \
+curl -fsSL https://raw.githubusercontent.com/SaulGoodman1337/optolink/gh-pages/optolink-archive-keyring.asc \
   | gpg --dearmor -o /usr/share/keyrings/optolink-archive-keyring.gpg
 
 cat > /etc/apt/sources.list.d/optolink.sources <<'SRC'
 Types: deb
-URIs: https://saulgoodman1337.github.io/optolink
+URIs: https://raw.githubusercontent.com/SaulGoodman1337/optolink/gh-pages
 Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/optolink-archive-keyring.gpg
