@@ -28,6 +28,8 @@ class cPollList:
         Initialisiert die Klasse
         """
         self.items = []
+        # community-scripts: phased group poll scheduler
+        self.item_phases = []
         self.cycle_groups = {}
         self.num_items = 0
         self.module_date = "0"
@@ -37,6 +39,7 @@ class cPollList:
 
     def make_list(self, reload = False):
         self.items = []
+        self.item_phases = []
         self.cycle_groups = {}
         self.num_items = 0
         self.module_date = "0"
@@ -62,6 +65,13 @@ class cPollList:
 
             # apply poll list
             #self.items = listmodule.poll_items
+            # Each recurring group gets a deterministic per-transaction
+            # phase. This spreads slow groups across cycles instead of
+            # creating one large burst every Nth cycle.
+            group_tx_ordinal = {}
+            last_tx_key = None
+            last_was_bytebit = False
+            last_phase = 0
             for item in listmodule.poll_items:
                 new_item = []
                 if item[0] in self.cycle_groups:
@@ -83,6 +93,32 @@ class cPollList:
                 new_tuple = tuple(new_item)
                 # append to poll items
                 self.items.append(new_tuple)
+
+                # Assign one phase per physical transaction. Consecutive
+                # byte/bit filters of the same address/length share the
+                # phase because do_poll_item reuses the same response.
+                group_key = new_tuple[0]
+                period = self.cycle_groups[group_key]
+                is_bytebit = (
+                    len(new_tuple) > 4
+                    and isinstance(new_tuple[4], str)
+                    and new_tuple[4].lower().startswith('b:')
+                )
+                tx_key = (group_key, new_tuple[2], new_tuple[3])
+                continuation = is_bytebit and last_was_bytebit and tx_key == last_tx_key
+                if period > 1:
+                    if continuation:
+                        phase = last_phase
+                    else:
+                        ordinal = group_tx_ordinal.get(group_key, 0)
+                        phase = ordinal % period
+                        group_tx_ordinal[group_key] = ordinal + 1
+                else:
+                    phase = 0
+                self.item_phases.append(phase)
+                last_tx_key = tx_key
+                last_was_bytebit = is_bytebit
+                last_phase = phase
 
             self.num_items = len(self.items)
             self.module_date = utils.get_module_modified_datetime(listmodule)

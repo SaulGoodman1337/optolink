@@ -48,6 +48,9 @@ last_vs1_comm = 0
 
 force_poll_flag = False
 reload_poll_flag = False
+# community-scripts: phased poll scheduler runtime
+force_poll_all_regular = False
+startup_once_complete = False
 
 num_vicon_tries = 0
 num_restarts = 0
@@ -59,7 +62,7 @@ poll_cycle = 0
 
 def do_poll_item(poll_data, ser:serial.serial_for_url, item_index:int=None) -> int:  # retcode      # type: ignore
     # set item_index to force poll
-    global poll_pointer
+    global poll_pointer, force_poll_all_regular, startup_once_complete
     val = "?"
     item = "?"
 
@@ -72,7 +75,27 @@ def do_poll_item(poll_data, ser:serial.serial_for_url, item_index:int=None) -> i
             item = poll_list.items[list_index]  # (PollCycleGroupKey, Name, DpAddr, Len, Scale/Type, Signed)
             item_cycle = poll_list.cycle_groups[item[0]]
 
-            if(item_index is None) and ((item_cycle < 0) or ((item_cycle > 0) and (poll_cycle % item_cycle != 0)) or ((item_cycle == 0) and (poll_cycle != 0))):
+            item_phase = (
+                poll_list.item_phases[list_index]
+                if list_index < len(poll_list.item_phases) else 0
+            )
+            startup_seed = (not startup_once_complete) and (poll_cycle == 0)
+
+            if item_cycle < 0:
+                item_due = False
+            elif item_cycle == 0:
+                # True ONCE semantics: only during the first process-start cycle.
+                item_due = startup_seed
+            elif force_poll_all_regular:
+                # Explicit full refresh excludes completed ONCE items.
+                item_due = True
+            elif startup_seed:
+                # Preserve the historical complete initial snapshot.
+                item_due = True
+            else:
+                item_due = (poll_cycle % item_cycle) == item_phase
+
+            if(item_index is None) and (not item_due):
                 # ---------------------------------------
                 # +++ do NOT poll this item this time +++
                 # ---------------------------------------
@@ -128,6 +151,17 @@ def do_poll_item(poll_data, ser:serial.serial_for_url, item_index:int=None) -> i
         else:
             logger.error(f"OL Error do_poll_item {poll_pointer}, Addr {item[1]:04X}, RetCode {retcode}, Data {val}")
         return retcode
+    except (UnicodeError, ValueError, IndexError, OverflowError) as e:
+        # community-scripts: fail-soft poll value conversion
+        # A malformed payload or formatter mismatch invalidates only
+        # this datapoint. Transport/serial exceptions still fall
+        # through to the original hard recovery path below.
+        bad_item = locals().get('item', '<unavailable>')
+        logger.warning(
+            f"Skipping malformed poll value {poll_pointer}, {bad_item}: "
+            f"{type(e).__name__}: {e}"
+        )
+        return 0xFD
     except Exception as e:
         logger.error(f"Error do_poll_item {poll_pointer}, {item}: {e}")
         raise
@@ -425,6 +459,7 @@ def main():
     global mod_mqtt
     global poll_pointer, poll_cycle
     global force_poll_flag, reload_poll_flag
+    global force_poll_all_regular, startup_once_complete
     global num_restarts, num_vicon_tries, progr_exit_flag
 
     # Signale abfangen fuer sauberes Beenden
@@ -667,21 +702,23 @@ def main():
                     if(is_on == 0):
                         if(poll_list.items):
                             # === action commands =================
-                            # force poll including onceonlies
+                            # Force all recurring groups once. Completed
+                            # ONCE/startup-only items remain excluded.
                             if force_poll_flag:
                                 poll_pointer = 0
-                                poll_cycle = 0
+                                force_poll_all_regular = True
                                 force_poll_flag = False
                                 if(mod_mqtt): 
                                     mod_mqtt.lst_force_refresh = []     # type: ignore
-                            # reload poll list, including onceonlies
+                            # Reload profile without replaying completed ONCE items.
                             if reload_poll_flag:
                                 poll_list.make_list(reload=True)
+                                if startup_once_complete and poll_list.cycle_groups.get('ONCE') == 0:
+                                    poll_list.cycle_groups['ONCE'] = -1
                                 if(len(poll_data) != poll_list.num_items):          # type: ignore
                                     poll_data = [None] * poll_list.num_items
                                 publish_stats()
                                 poll_pointer = 0
-                                poll_cycle = 0
                                 reload_poll_flag = False
                                 if(mod_mqtt): 
                                     mod_mqtt.lst_force_refresh = []     # type: ignore
@@ -713,6 +750,16 @@ def main():
                                             logger.warning("wo1c_energy not supported with VS1/KW protocol")
                                             settings.wo1c_energy = 0
                                     
+                                    # Complete startup-only semantics before
+                                    # advancing the recurring phased schedule.
+                                    if not startup_once_complete:
+                                        startup_once_complete = True
+                                        if poll_list.cycle_groups.get('ONCE') == 0:
+                                            poll_list.cycle_groups['ONCE'] = -1
+                                        logger.info('startup-only ONCE poll group completed')
+                                    if force_poll_all_regular:
+                                        force_poll_all_regular = False
+
                                     # poll cycle control
                                     poll_cycle += 1
                                     if(poll_cycle == 479001600):  # 1*2*3*4*5*6*7*8*9*10*11*12 < 32 bits
