@@ -46,7 +46,7 @@ jobs:
       - name: ruff (Syntax und Pyflakes)
         run: ruff check .
       - name: Python kompilierbar
-        run: python -m compileall -q tools config tests archiv
+        run: python -m compileall -q tools config tests archiv runtime
       - name: bash -n
         run: for f in tools/*.sh install/*.sh ct/*.sh; do bash -n "$f"; done
       - name: shellcheck (Warnungen)
