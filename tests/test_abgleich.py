@@ -47,5 +47,109 @@ class EvaluateTest(unittest.TestCase):
         self.assertEqual(run("50", 21, "21", active="off")["stunden"], 0)
 
 
+class OffsetTest(unittest.TestCase):
+    kw = dict(hours_since_change=10, day_change=0, setpoint_age_h=None, available=True)
+    good = {"stunden": 20, "empfehlung": "OK", "zwangsoffen": 0, "ventil_mittel": 80,
+            "abweichung": 1.2, "unter_soll": 0}
+
+    def test_throttle_overheated_room(self):
+        self.assertEqual(ab.decide_offset(self.good, 0, 0, {}, **self.kw)[:2], ("+", 0.5))
+
+    def test_unreachable_thermostat_does_nothing(self):
+        kw = {**self.kw, "available": False}
+        self.assertEqual(ab.decide_offset(self.good, 0, 0, {}, **kw)[0], "warten")
+
+    def test_daily_limit(self):
+        kw = {**self.kw, "day_change": 1.0}
+        self.assertEqual(ab.decide_offset(self.good, 0, 0, {}, **kw)[0], "warten")
+
+    def test_emergency_needs_raised_offset(self):
+        cold = [{"t": T0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
+        self.assertTrue(ab.emergency_room(cold, 1.0, 0.0, {}))
+        self.assertFalse(ab.emergency_room(cold, 0.0, 0.0, {}))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepIntegrationTest(unittest.TestCase):
+    """_offset_step with faked Home Assistant: dry run, live write, emergency, no-reach."""
+
+    def make(self, live=True, frei=True, offsets=None):
+        svc = object.__new__(ab.Service)
+        svc.cfg = {"force_open_c": 28}
+        svc.rooms = [{"id": "a", "name": "A", "address": "X1"}, {"id": "b", "name": "B", "address": "X2"}]
+        svc.ocfg = dict(ab.OFFSET_DEFAULTS)
+        svc.ha_url, svc.base = "http://x", "openv"
+        svc.state = {"_offset": {"aktiv": live},
+                     "a": {"offset_frei": frei, "stufe": 7.0}, "b": {"offset_frei": frei, "stufe": 7.0}}
+        svc.published = []
+        svc.client = type("C", (), {"publish": staticmethod(lambda *a, **k: svc.published.append(a))})()
+        svc._save_state = lambda: None
+        self.dev = dict(offsets or {"X1": 0.0, "X2": 0.0})
+        self.writes = []
+        ab.read_offset = lambda url, tok, room, ch: self.dev.get(room["address"])
+        def w(url, tok, room, ch, val):
+            self.writes.append((room["address"], val)); self.dev[room["address"]] = val
+            return val
+        ab.write_offset = w
+        return svc
+
+    @staticmethod
+    def res(dev=1.2, hours=20, avail=True, osamples=None):
+        if osamples is None:
+            osamples = ab.sample_room(T0, T0 + hours * 3600, active=hold("on"), valve=hold("80"),
+                                      setpoint=hold(21.0), temp=hold(str(21.0 + dev)), reference=hold("21"),
+                                      force_open_c=28)
+        return {"zwangsoffen": 0, "_available": avail, "_osamples": osamples, "_setpoint": 21.0,
+                "_setpoint_age": None}
+
+    def test_dry_run_writes_nothing(self):
+        svc = self.make(live=False)
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [])
+        self.assertTrue(svc.state["a"]["aktion"].startswith("Vorschlag"))
+
+    def test_live_step_and_limit(self):
+        svc = self.make()
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [("X1", 0.5), ("X2", 0.5)])
+        self.writes.clear()
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0 + 7 * 3600)
+        self.assertEqual(self.writes, [("X1", 1.0), ("X2", 1.0)])
+        self.writes.clear()   # 1.0 K/day reached
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0 + 14 * 3600)
+        self.assertEqual(self.writes, [])
+
+    def test_offset_not_readable_blocks_write(self):
+        svc = self.make()
+        ab.read_offset = lambda *a: None
+        svc._offset_step({"a": self.res(), "b": self.res()}, T0, T0) if False else None
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [])      # unreadable -> never write blind
+        self.assertIn("gesperrt", svc.state["a"]["grund"])
+
+    def test_unreachable(self):
+        svc = self.make()
+        svc._offset_step({"a": self.res(avail=False), "b": self.res(avail=False)}, "t", T0)
+        self.assertEqual(self.writes, [])
+
+    def test_emergency_resets_all(self):
+        svc = self.make(offsets={"X1": 1.5, "X2": 1.0})
+        for k in "ab":
+            svc.state[k].update(offset_start=0.0, offset=svc.state.get(k, {}).get("offset"))
+        svc.state["a"]["offset_start"] = 0.0
+        svc.state["b"]["offset_start"] = 0.0
+        cold = [{"t": T0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
+        svc._offset_step({"a": self.res(osamples=cold), "b": self.res()}, "t", T0 + 9000)
+        self.assertEqual(sorted(self.writes), [("X1", 0.0), ("X2", 0.0)])
+        self.assertFalse(svc.state["_offset"]["aktiv"])
+
+    def test_soll_check(self):
+        svc = self.make()
+        st = {}
+        svc._soll_check({"soll": 21}, st, {"_setpoint": 30.5})
+        self.assertTrue(st["soll_pruefung"].startswith("FEHLER"))
+        svc._soll_check({"soll": 21}, st, {"_setpoint": 21.0})
+        self.assertTrue(st["soll_pruefung"].startswith("OK"))
