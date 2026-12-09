@@ -1,0 +1,19 @@
+# Byte-compiled / optimized / DLL files (naja)
+__pycache__/
+*.py[cod]
+# local log files
+*.log
+*.csv
+*.txt
+*.history
+# user specific files
+settings_ini.py
+homeassistant_poll_list.py
+poll_list.py
+entities,json
+test.py
+allupdate.sh
+.vscode/
+old_test/
+*venv/
+*.code-workspace
