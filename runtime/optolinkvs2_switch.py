@@ -55,6 +55,21 @@ startup_once_complete = False
 num_vicon_tries = 0
 num_restarts = 0
 
+# community-scripts: optolink link recovery
+# VS1: no successful Optolink response for this long -> re-open port + re-init.
+LINK_LOST_RESTART_SECONDS = 60
+# Never give up re-starting; back off up to this delay instead of exiting.
+RESTART_BACKOFF_MAX_SECONDS = 120
+
+def restart_backoff_delay(restarts:int, base:float, max_restarts:int,
+                          cap:float=RESTART_BACKOFF_MAX_SECONDS) -> float:
+    """Delay before the next re-start; doubles after max_restarts, capped."""
+    base = max(1.0, float(base))
+    if restarts < max_restarts:
+        return base
+    exponent = min(restarts - max_restarts + 1, 16)
+    return float(min(cap, base * (2 ** exponent)))
+
 
 # === polling =============================
 poll_pointer = 0
@@ -461,6 +476,7 @@ def main():
     global force_poll_flag, reload_poll_flag
     global force_poll_all_regular, startup_once_complete
     global num_restarts, num_vicon_tries, progr_exit_flag
+    global last_vs1_comm  # community-scripts: optolink link recovery
 
     # Signale abfangen fuer sauberes Beenden
     signal.signal(signal.SIGTERM, handle_exit)
@@ -666,6 +682,8 @@ def main():
             request_pointer = 0
             #tprev = int(time.time()*10000)
             logger.info("enter main loop")
+            # community-scripts: optolink link recovery: init_protocol just succeeded
+            last_vs1_comm = time.monotonic()
 
             # +++++++++++++++++++++++++++            
             # main loop - Sachen abarbeiten 
@@ -818,6 +836,13 @@ def main():
                         olbreath(retcode)
                         did_secodary_request = True
 
+                # community-scripts: optolink link recovery: VS1 link watchdog
+                if(settings.vs1protocol) and (time.monotonic() > last_vs1_comm + LINK_LOST_RESTART_SECONDS):
+                    logger.error(f"Optolink link lost: no valid response for {LINK_LOST_RESTART_SECONDS}s "
+                                 "- re-open serial port and re-init protocol")
+                    utils.restart_event.set()
+                    break
+
                 # let cpu take a breath if there was nothing to do
                 if not (did_vicon_request or did_secodary_request):
                     time.sleep(0.005) 
@@ -835,12 +860,15 @@ def main():
             close_everything()
             if utils.shutdown_event.is_set():
                 return
-            elif num_restarts >= settings.max_restarts:
-                logger.error("too many restarts - exit script")
-                return
             else:
-                logger.info(f"waiting {settings.restart_delay}s before re-start...")
-                time.sleep(settings.restart_delay)
+                # community-scripts: optolink link recovery: never exit while the boiler is away
+                delay = restart_backoff_delay(num_restarts, settings.restart_delay, settings.max_restarts)
+                if num_restarts >= settings.max_restarts:
+                    logger.warning(f"Optolink still not available after {num_restarts} re-starts "
+                                   f"- keep trying, next attempt in {delay:.0f}s")
+                else:
+                    logger.info(f"waiting {delay:.0f}s before re-start...")
+                time.sleep(delay)
                 #utils.shutdown_event.wait(settings.restart_delay)
 
 
