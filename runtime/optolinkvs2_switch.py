@@ -39,6 +39,11 @@ try:  # community-scripts: pump guard
 except Exception as _pg_exc:  # never break the splitter
     pump_guard = None
     print(f"pump_guard not available: {_pg_exc}")
+try:  # community-scripts: fan p06
+    import fan_p06
+except Exception as _fp_exc:  # never break the splitter
+    fan_p06 = None
+    print(f"fan_p06 not available: {_fp_exc}")
 import c_LoggingSerial
 
 # exit flag e.g. to stop endless loops
@@ -702,6 +707,18 @@ def main():
                 except Exception as _pg_exc:
                     logger.warning(f"pump_guard init failed: {_pg_exc}")
                     pump_guard_obj = None
+            # community-scripts: fan p06: (re)bind the VS1-window fan reader (P300 only)
+            fan_p06_obj = None
+            if(fan_p06 is not None) and (not settings.vs1protocol) and (serVitoConnnect is None):
+                try:
+                    _fp_flame = None
+                    if(pump_guard_obj is not None):
+                        _fp_flame = (lambda _g=pump_guard_obj: _g.logic.flame
+                            if (time.monotonic() - _g.logic.ts.get("gfa", -1e9)) <= 5.0 else None)
+                    fan_p06_obj = fan_p06.get(settings, logger, fan_p06.Backend(serOptolink), _fp_flame)
+                except Exception as _fp_exc:
+                    logger.warning(f"fan_p06 init failed: {_fp_exc}")
+                    fan_p06_obj = None
 
             # +++++++++++++++++++++++++++            
             # main loop - Sachen abarbeiten 
@@ -859,6 +876,13 @@ def main():
                     rc_guard = pump_guard_obj.tick()
                     if(rc_guard is not None):
                         olbreath(rc_guard)
+                        did_secodary_request = True
+
+                # community-scripts: fan p06: one telegram or one complete VS1 window
+                if(fan_p06_obj is not None):
+                    rc_fan = fan_p06_obj.tick()
+                    if(rc_fan is not None):
+                        olbreath(rc_fan)
                         did_secodary_request = True
 
                 # community-scripts: p300 runtime: P300 keep-alive when idle
