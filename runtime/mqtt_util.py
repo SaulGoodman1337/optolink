@@ -206,6 +206,10 @@ def exit_mqtt():
 # - strings schreibbar
 
 
+# optolink-splitter-ha: MQTT-Namensräume der eingebauten Module, deren
+# /set-Topics nicht zur poll_list gehören
+HOOK_NAMESPACES = ("pump_guard", "fan_p06")
+
 # list of indexes of poll_list items to get refreshed immediately after got written
 lst_force_refresh = []
 
@@ -248,7 +252,13 @@ def handle_set_topic(topic, payload):
         
         datapoint_info = poll_list.find_datapoint_by_name(dpname)
         if datapoint_info is None:
-            logger.warning(f"/set Datapoint '{dpname}' not found in poll_list")
+            # optolink-splitter-ha: Topics der eingebauten Zusatzmodule
+            # (z. B. {mqtt_topic}/pump_guard/<name>/set) verarbeiten diese
+            # Module selbst über ein eigenes Abo. Kein Fehler, nur Debug.
+            if len(topic_parts) >= 4 and topic_parts[-3] in HOOK_NAMESPACES:
+                logger.debug(f"/set {topic} wird vom Modul {topic_parts[-3]} verarbeitet")
+                return
+            logger.warning(f"/set Datapoint '{dpname}' not found in poll_list (topic {topic})")
             return
         
         if datapoint_info['bbfilter']:
