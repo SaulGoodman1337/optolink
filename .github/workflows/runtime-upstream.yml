@@ -1,0 +1,55 @@
+name: Laufzeit aus Upstream übernehmen (subtree)
+
+# Holt den Upstream-Splitter (philippoo66/optolink-splitter) mit Historie
+# per `git subtree` nach runtime/. Erstimport: wird ausgelöst, sobald diese
+# Datei auf einem claude/*-Branch gepusht wird und runtime/ noch fehlt.
+# Spätere Upstream-Stände: manuell über "Run workflow" mit Ziel-Ref
+# (git subtree pull, Konflikte landen als fehlgeschlagener Lauf).
+
+on:
+  push:
+    branches:
+      - "claude/**"
+    paths:
+      - ".github/workflows/runtime-upstream.yml"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Upstream-Commit oder -Branch"
+        required: true
+        default: "c1ee204a1421447721603c5f21c6da7337fdac97"
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_URL: https://github.com/philippoo66/optolink-splitter.git
+  DEFAULT_REF: c1ee204a1421447721603c5f21c6da7337fdac97
+
+jobs:
+  subtree:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Git-Identität
+        run: |
+          git config user.name "Daniel Kromberg"
+          git config user.email "4953452+SaulGoodman1337@users.noreply.github.com"
+      - name: Upstream holen
+        run: |
+          REF="${{ github.event.inputs.ref || env.DEFAULT_REF }}"
+          git fetch "$UPSTREAM_URL" "$REF"
+          echo "REF=$REF" >> "$GITHUB_ENV"
+      - name: subtree add bzw. pull
+        run: |
+          if [ -d runtime ]; then
+            if [ "${{ github.event_name }}" = "push" ]; then
+              echo "runtime/ existiert bereits, Erstimport übersprungen."; exit 0
+            fi
+            git subtree pull --prefix=runtime "$UPSTREAM_URL" "$REF" -m "Laufzeit: Upstream $REF per subtree übernommen"
+          else
+            git subtree add --prefix=runtime FETCH_HEAD -m "Laufzeit: Upstream philippoo66/optolink-splitter $REF per subtree nach runtime/"
+          fi
+          git push origin "HEAD:${GITHUB_REF_NAME}"
