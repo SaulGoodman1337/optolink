@@ -72,7 +72,13 @@ class cPollList:
             last_tx_key = None
             last_was_bytebit = False
             last_phase = 0
+            # community-scripts: p300 runtime: GFA_READ 0x6B is VS1-only; the WB2A rejects GFA via P300
+            gfa_skipped = 0
             for item in listmodule.poll_items:
+                if (not settings.vs1protocol) and any(
+                        isinstance(x, str) and x.lower().startswith('gfa:') for x in item[1:]):
+                    gfa_skipped += 1
+                    continue
                 new_item = []
                 if item[0] in self.cycle_groups:
                     # is cycle-grouped item
@@ -133,6 +139,8 @@ class cPollList:
 
             # infos
             logger.info(f"poll_list made, {self.num_items} items")
+            if gfa_skipped:
+                logger.warning(f"P300: {gfa_skipped} VS1-only GFA poll items disabled")
         except Exception:
             logger.exception(f"make_list")
 

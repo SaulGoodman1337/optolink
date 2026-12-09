@@ -58,6 +58,8 @@ num_restarts = 0
 # community-scripts: optolink link recovery
 # VS1: no successful Optolink response for this long -> re-open port + re-init.
 LINK_LOST_RESTART_SECONDS = 60
+# community-scripts: p300 runtime: idle time before a P300 identity keep-alive read
+P300_KEEPALIVE_SECONDS = 5.0
 # Never give up re-starting; back off up to this delay instead of exiting.
 RESTART_BACKOFF_MAX_SECONDS = 120
 
@@ -205,8 +207,9 @@ def olbreath(retcode:int):
     global last_vs1_comm
     if(retcode <= 0x03):
         # success, err msg
+        # community-scripts: p300 runtime: any valid response proves the link (VS1 and P300)
+        last_vs1_comm = time.monotonic()
         if(settings.vs1protocol):
-            last_vs1_comm = time.monotonic()
             vs12_adapter.reset_vs1sync()
         time.sleep(settings.olbreath)
     elif(retcode in [0xFF, 0xAA, 0xAB]):
@@ -836,8 +839,14 @@ def main():
                         olbreath(retcode)
                         did_secodary_request = True
 
-                # community-scripts: optolink link recovery: VS1 link watchdog
-                if(settings.vs1protocol) and (time.monotonic() > last_vs1_comm + LINK_LOST_RESTART_SECONDS):
+                # community-scripts: p300 runtime: P300 keep-alive when idle
+                if(not settings.vs1protocol) and (serVitoConnnect is None) and (time.monotonic() > last_vs1_comm + P300_KEEPALIVE_SECONDS):
+                    rc_keepalive,_,_ = vs12_adapter.read_datapoint_ext(0x00F8, 2, serOptolink)  # type: ignore
+                    olbreath(rc_keepalive)
+                    did_secodary_request = True
+
+                # community-scripts: optolink link recovery: link watchdog (community-scripts: p300 runtime: VS1 and P300)
+                if(time.monotonic() > last_vs1_comm + LINK_LOST_RESTART_SECONDS):
                     logger.error(f"Optolink link lost: no valid response for {LINK_LOST_RESTART_SECONDS}s "
                                  "- re-open serial port and re-init protocol")
                     utils.restart_event.set()
