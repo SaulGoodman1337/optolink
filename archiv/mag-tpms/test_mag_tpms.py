@@ -1,9 +1,9 @@
-"""Tests for the BLE TPMS expansion-vessel decoder (tools/optolink-mag-tpms.py)."""
+"""Tests for the BLE TPMS expansion-vessel decoder (archiv/mag-tpms/optolink-mag-tpms.py, archiviert 2026-12-09)."""
 import importlib.util
 from pathlib import Path
 import unittest
 
-SRC = Path(__file__).resolve().parents[1] / "tools" / "optolink-mag-tpms.py"
+SRC = Path(__file__).resolve().parent / "optolink-mag-tpms.py"
 SPEC = importlib.util.spec_from_file_location("optolink_mag_tpms", SRC)
 mt = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mt)

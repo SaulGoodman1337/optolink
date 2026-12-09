@@ -79,8 +79,6 @@ install_repo_file tools/optolink-service-programs.py /usr/local/bin/optolink-ser
 /usr/local/bin/optolink-service-programs --self-test
 install_repo_file tools/optolink-room-control.py /usr/local/bin/optolink-room-control 0755
 /usr/local/bin/optolink-room-control --self-test
-install_repo_file tools/optolink-mag-tpms.py /usr/local/bin/optolink-mag-tpms 0755
-/usr/local/bin/optolink-mag-tpms --self-test
 install_repo_file tools/optolink-abgleich.py /usr/local/bin/optolink-abgleich 0755
 /usr/local/bin/optolink-abgleich --self-test
 
@@ -99,7 +97,6 @@ install_repo_file config/optolink-splitter/optolink-clock-sync.service /etc/syst
 install_repo_file config/optolink-splitter/optolink-clock-sync.timer /etc/systemd/system/optolink-clock-sync.timer 0644
 install_repo_file config/optolink-splitter/optolink-service-programs.service /etc/systemd/system/optolink-service-programs.service 0644
 install_repo_file config/optolink-splitter/optolink-room-control.service /etc/systemd/system/optolink-room-control.service 0644
-install_repo_file config/optolink-splitter/optolink-mag-tpms.service /etc/systemd/system/optolink-mag-tpms.service 0644
 install_repo_file config/optolink-splitter/optolink-abgleich.service /etc/systemd/system/optolink-abgleich.service 0644
 install_repo_file config/optolink-splitter/vcontrol-mapping.md /root/optolink-vcontrol-mapping.md 0644
 
@@ -191,19 +188,21 @@ else
   warn "Clock sync disabled because mqtt_broker is not configured"
 fi
 
-# Optional BLE TPMS cap on the expansion vessel (MAG). Runs only when a cap is
-# configured in /etc/optolink/mag-tpms.json and the HA token exists.
-info "Configuring MAG pressure (BLE TPMS via Home Assistant)"
-if [[ -f /etc/optolink/mag-tpms.json && -f /etc/optolink/ha-token ]]; then
-  systemctl enable optolink-mag-tpms.service >/dev/null 2>&1 || true
-  if systemctl restart optolink-mag-tpms.service; then
-    ok "MAG pressure service active"
-  else
-    warn "MAG pressure service failed to start"
-  fi
-else
+# MAG-Druck per BLE-Reifendruckkappe wurde am 09.12.2026 entfernt (Kappe
+# zurückgeschickt, Code in archiv/mag-tpms/). Reste einer alten Installation
+# werden abgeschaltet und ins Backup verschoben, nichts wird gelöscht.
+info "Retiring MAG pressure service (BLE TPMS, removed 2026-12-09)"
+if [[ -e /etc/systemd/system/optolink-mag-tpms.service || -e /usr/local/bin/optolink-mag-tpms ]]; then
   systemctl disable --now optolink-mag-tpms.service >/dev/null 2>&1 || true
-  info "MAG pressure service not configured (/etc/optolink/mag-tpms.json)"
+  mag_backup="/opt/optolink-backups/$(date +%Y%m%d-%H%M%S)-mag-tpms-retired"
+  install -d -m 0700 "$mag_backup"
+  for f in /etc/systemd/system/optolink-mag-tpms.service /usr/local/bin/optolink-mag-tpms \
+           /etc/optolink/mag-tpms.json; do
+    if [[ -e "$f" ]]; then mv "$f" "$mag_backup/"; fi
+  done
+  if [[ -d /var/lib/optolink-mag-tpms ]]; then mv /var/lib/optolink-mag-tpms "$mag_backup/state"; fi
+  systemctl daemon-reload
+  ok "MAG pressure service retired, files moved to $mag_backup"
 fi
 
 # Optional Abgleich-Assistent (hydraulic balancing advice from HA history).
@@ -241,7 +240,6 @@ printf '  systemctl status optolink-maintenance-api --no-pager\n' >&2
 printf '  systemctl status optolink-clock-sync.timer --no-pager\n' >&2
 printf '  systemctl status optolink-service-programs --no-pager\n' >&2
 printf '  systemctl status optolink-room-control --no-pager\n' >&2
-printf '  systemctl status optolink-mag-tpms --no-pager\n' >&2
 printf '  systemctl status optolink-abgleich --no-pager\n' >&2
 printf '  journalctl -u optolink-clock-sync.service -n 20 --no-pager\n' >&2
 printf '  optolink-maintenance status\n' >&2
