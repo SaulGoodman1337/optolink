@@ -61,9 +61,17 @@ Automatische Updates gibt es bewusst nicht (Heizung).
 ## Signatur
 
 `package.yml` signiert mit dem Actions-Secret `APT_GPG_PRIVATE_KEY`
-(ed25519, ohne Passphrase). Der öffentliche Schlüssel liegt in
-`packaging/optolink-archive-keyring.asc` (Fingerprint
-`6001 B346 7B81 98EE 3774  C2C9 68EB FBFB E277 37C0`).
+(armored, ohne Passphrase) und legt den passenden öffentlichen Schlüssel als
+`optolink-archive-keyring.asc` ins apt-Repo. Schlüssel einmalig erzeugen
+(auf einem eigenen Rechner):
+
+```bash
+export GNUPGHOME="$(mktemp -d)"
+gpg --batch --passphrase '' --quick-gen-key "Optolink apt repository" ed25519 sign never
+gpg --armor --export-secret-keys > apt-private.asc   # Inhalt -> Secret APT_GPG_PRIVATE_KEY
+```
+
+Danach am LXC `Trusted: yes` durch `Signed-By:` ersetzen (siehe oben).
 
 ## Laufzeit `runtime/`
 

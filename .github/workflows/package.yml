@@ -105,11 +105,12 @@ jobs:
             echo "$GPG_KEY" | gpg --batch --import
             gpg --batch --yes --clearsign -o "dists/$SUITE/InRelease" "dists/$SUITE/Release"
             gpg --batch --yes --armor --detach-sign -o "dists/$SUITE/Release.gpg" "dists/$SUITE/Release"
+            # öffentlichen Schlüssel aus dem Secret ableiten und mit ausliefern
+            gpg --batch --armor --export > optolink-archive-keyring.asc
             echo "signiert"
           else
             echo "::warning::APT_GPG_PRIVATE_KEY fehlt, apt-Repo ist unsigniert"
           fi
-          cp ../packaging/optolink-archive-keyring.asc optolink-archive-keyring.asc
           touch .nojekyll
           cat > index.html <<HTML
           <!doctype html><meta charset="utf-8"><title>optolink apt</title>
