@@ -262,3 +262,25 @@ Description: Optolink-Splitter fuer Viessmann Vitodens 200-W (WB2A) mit Home Ass
  /opt/optolink erledigt optolink-deploy mit Backup, Gesundheitspruefung
  und automatischem Rollback.
 
+Package: optolink-splitter-ha
+Architecture: all
+Version: 2026.12.10.23~test+g46e1f9a
+Priority: optional
+Section: misc
+Maintainer: Daniel Kromberg <4953452+SaulGoodman1337@users.noreply.github.com>
+Installed-Size: 2604
+Depends: bash, coreutils, tar, gzip, util-linux, systemd, python3 (>= 3.11), python3-venv, curl
+Filename: pool/testing/optolink-splitter-ha_2026.12.10.23~test+g46e1f9a_all.deb
+Size: 288524
+MD5sum: ab2e8a1f66ca53e6e3fa3feb0a4f0e40
+SHA1: c705e645b873b3deb085f52a9aae376d7a8b1ef8
+SHA256: 967b008b0754ceb455cc8b6d00c5827040cb84a1b5cc49452e5935fd38b83a5f
+SHA512: b3fed15d0104884e525fad149af2df6dd8532e7a3fcfd465ec009c5e241f48a58ccc2ab100fba530c9dd4d155f7338b9eece2c289281c6e47eac146af7f44565
+Homepage: https://github.com/SaulGoodman1337/optolink
+Description: Optolink-Splitter fuer Viessmann Vitodens 200-W (WB2A) mit Home Assistant
+ Splitter-Laufzeit (Upstream philippoo66/optolink-splitter mit eigenen
+ Patches), Zusatzdienste (Raumregelung, Pumpenwaechter, Zeitprogramme,
+ Abgleich-Assistent, Wartung) und systemd-Units. Das Einspielen auf
+ /opt/optolink erledigt optolink-deploy mit Backup, Gesundheitspruefung
+ und automatischem Rollback.
+
