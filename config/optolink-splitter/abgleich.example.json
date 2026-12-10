@@ -5,20 +5,18 @@
       "name": "Wohnzimmer links",
       "climate": "climate.wohnzimmer_links",
       "valve": "sensor.wohnzimmer_links_ventil_offnungsgrad",
-      "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
-      "address": "OEQ1714288",
-      "channel": 4,
-      "plan": "schedule.heizplan_test"
+      "address": "HMSERIAL01",
+      "plan": "schedule.heizplan_test",
+      "manuell": "input_boolean.heizplan_wohnzimmer_manuell"
     },
     {
       "id": "wohnzimmer_rechts",
       "name": "Wohnzimmer rechts",
       "climate": "climate.wohnzimmer_rechts",
       "valve": "sensor.wohnzimmer_rechts_ventil_offnungsgrad",
-      "temperature": "sensor.temperatursensorwohnzimmer_temperatur",
-      "address": "OEQ1713652",
-      "channel": 4,
-      "plan": "schedule.heizplan_test"
+      "address": "HMSERIAL02",
+      "plan": "schedule.heizplan_test",
+      "manuell": "input_boolean.heizplan_wohnzimmer_manuell"
     },
     {
       "id": "flur",
@@ -26,9 +24,10 @@
       "climate": "climate.flur",
       "valve": "sensor.flur_ventil_offnungsgrad",
       "temperature": "sensor.temperaturflur_temperature",
-      "address": "MEQ0053690",
-      "channel": 4,
-      "plan": "schedule.heizplan_test"
+      "address": "HMSERIAL03",
+      "plan": "schedule.heizplan_test",
+      "manuell": "input_boolean.heizplan_flur_manuell",
+      "offset_aus": "Thermostat nicht montiert"
     },
     {
       "id": "badezimmer",
@@ -36,16 +35,17 @@
       "climate": "climate.badezimmer",
       "valve": "sensor.badezimmer_ventil_offnungsgrad",
       "temperature": "sensor.temperatur_badezimmer_temperature",
-      "plan": "schedule.heizplanbadezimmer"
+      "plan": "schedule.heizplanbadezimmer",
+      "manuell": "input_boolean.heizplan_bad_manuell"
     },
     {
       "id": "gaste_wc",
       "name": "Gäste-WC",
       "climate": "climate.gaste_wc",
       "valve": "sensor.gaste_wc_ventil_offnungsgrad",
-      "address": "MEQ0576045",
-      "channel": 4,
-      "plan": "schedule.heizplan_test"
+      "address": "HMSERIAL04",
+      "plan": "schedule.heizplan_test",
+      "manuell": "input_boolean.heizplan_gaste_wc_manuell"
     },
     {
       "id": "schlafzimmer",
@@ -53,18 +53,19 @@
       "climate": "climate.schlafzimmer",
       "valve": "sensor.schlafzimmer_ventil_offnungsgrad",
       "temperature": "sensor.temperaturschlafzimmer_temperature",
-      "address": "MEQ0575879",
-      "channel": 4,
-      "plan": "schedule.heizplanschlafzimmer"
+      "address": "HMSERIAL05",
+      "plan": "schedule.heizplanschlafzimmer",
+      "manuell": "input_boolean.heizplan_schlafzimmer_manuell"
     },
     {
       "id": "buro",
       "name": "Büro",
       "climate": "climate.buro",
       "valve": "sensor.buro_ventil_offnungsgrad",
-      "address": "OEQ1713708",
-      "channel": 4,
-      "plan": "schedule.heizplanburo"
+      "address": "HMSERIAL06",
+      "plan": "schedule.heizplanburo",
+      "manuell": "input_boolean.heizplan_buro_manuell",
+      "temperature": "sensor.temperatursensorwohnzimmer_temperatur"
     },
     {
       "id": "dario",
@@ -72,9 +73,9 @@
       "climate": "climate.dario",
       "valve": "sensor.dario_ventil_offnungsgrad",
       "temperature": "sensor.temperaturdario_temperature",
-      "address": "LEQ1204165",
-      "channel": 4,
-      "plan": "schedule.heizplandario"
+      "address": "HMSERIAL07",
+      "plan": "schedule.heizplandario",
+      "manuell": "input_boolean.heizplan_dario_manuell"
     }
   ],
   "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
@@ -90,7 +91,10 @@
     "min_hours": 6,
     "step_interval_hours": 6,
     "daily_limit": 1.0,
-    "channel": 4
+    "duty_cycle_entity": "sensor.homematic_sv_dutycycle",
+    "duty_cycle_max": 40,
+    "min_write_gap_s": 120,
+    "max_writes_per_hour": 4
   },
   "plan_settle_min": 90
 }

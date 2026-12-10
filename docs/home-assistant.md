@@ -367,43 +367,42 @@ eintragen. Jede Änderung startet die Auswertung dieses Heizkörpers neu, damit 
 
 ### Offset-Regler (automatischer Abgleich über Thermostat-Offset)
 
-Sind alle Ringe voll offen, kann der Dienst den hydraulischen Abgleich über den
-**Temperatur-Offset der Thermostate** (HM-CC-RT-DN, Parameter `TEMPERATURE_OFFSET`
-im MASTER-Paramset, ±3,5 K in 0,5-K-Schritten) selbst erledigen. Aktiv nur mit
-einem `"offset"`-Block in `/etc/optolink/abgleich.json` und `"address"` (Homematic-
-Geräteadresse, z. B. `LEQ1204165`) je Raum. Voraussetzung: an den Thermostaten
-stehen echte Sollwerte (nicht 30,5 °C).
+Sind alle Ringe voll offen (Stufe 7), erledigt der Dienst den hydraulischen Abgleich über den
+**Temperatur-Offset der Thermostate**. Bewertet wird mit dem Raumtemperatursensor des Raums
+(`temperature`), ohne Sensor mit dem Thermostat-Messwert.
 
-- **Regel:** Raum im Mittel > 0,7 K über Soll bei Ventil ≥ 40 % offen → Offset +0,5 K
-  (Thermostat drosselt früher). Raum ≥ 25 % der Zeit unter Soll → vorigen Schritt
-  zurücknehmen; ist das Ventil schon offen und der Offset nicht erhöht, ist es ein
-  Heizkurven-/Pumpenthema und es wird nur gemeldet.
-- **Begrenzungen:** je Raum ein Schritt pro 6 h, höchstens 1 K pro 24 h, Offset −3,5…+3,5 K (Gerätegrenzen),
-  mindestens 6 Heizstunden Daten seit der letzten Änderung, höchstens 2 Räume je Durchgang,
-  Raum pausiert 3 h nach manueller Sollwertänderung, bei nicht erreichbarem Thermostat
-  passiert nichts.
-- **Manueller Ring (Stufe 1–7):** Reicht der Offset nicht (Obergrenze erreicht bei zu warmem
-  Raum bzw. Raum unterversorgt trotz offenem Ventil), steht in `offset_aktion` **Ring −** bzw.
-  **Ring +** mit der Zielstufe. Der Ring wird von Hand gedreht, die neue Stufe trägt man in
-  `number.abgleich_<raum>_voreinstellung` ein (1–7). Jede Änderung wird mit Datum dokumentiert
-  (`sensor.abgleich_<raum>_ring_verlauf`, Dashboard „Dokumentation Ring-Stufen“); danach beginnt
-  die Auswertung für den Raum neu. Ausgangslage: alle Ringe voll auf (Stufe 7).
-- **Sollwert-Prüfung:** Die Thermostate stehen auf der gewünschten Raumtemperatur statt 30,5 °C.
-  `sensor.abgleich_<raum>_soll_pruefung` meldet FEHLER, solange ein Thermostat >= 28 °C hat, und
-  vergleicht optional mit `"soll": <°C>` im Raum der Konfiguration.
-- **Heizplan (AHC-Blueprint):** Je Raum `"plan": "schedule.<heizplan>"` (der Zeitplan, den der
-  Blueprint `panhans/advanced_heating_control` für den Raum nutzt: an = Komfort, aus = Eco).
-  Ausgewertet wird nur die Komfortphase, frühestens `plan_settle_min` (90) min nach dem
-  Einschalten (Aufheizen nach der Nachtabsenkung zählt nicht). Sollwert-Änderungen direkt nach
-  einem Planwechsel gelten nicht als manuell. So arbeitet der Regler nie gegen den Heizplan.
-- **Notfall:** Ist ein Raum mit erhöhtem Offset 2 h lang > 1 K unter Soll, gehen alle Räume
-  auf ihren Startoffset zurück und der Regler schaltet sich aus.
-- **Schalter:** `switch.abgleich_offset_regler` (aus = Trockenlauf, es werden nur
-  Vorschläge in `sensor.abgleich_<raum>_offset_aktion` angezeigt) und je Raum
-  `switch.abgleich_<raum>_offset_frei`. Startoffset (beim ersten Lesen) wird gespeichert.
-- Schreibt ausschließlich `homematicip_local.put_paramset` (Offset) und liest den Wert
-  danach zur Kontrolle zurück; Therme und Sollwerte bleiben unberührt.
-- Dashboard: Bereich „Offset-Regler“ in der Ansicht **Abgleich**.
+- **Schreibweg (HM-CC-RT-DN):** `homematicip_local.put_paramset` mit `device_address` (ohne
+  Kanal), `paramset_key: MASTER`, `TEMPERATURE_OFFSET` als Index 0–14 (= −3,5…+3,5 K, 7 = 0 K).
+  Gelesen wird mit `get_paramset` ohne Kanal aus dem MASTER-Cache der CCU (kein Funkverkehr).
+  Geschrieben gilt nur, was danach zurückgelesen wird, denn die Integration meldet Fehler nur im
+  HA-Log. Geprüft und verworfen: direkter CCU-XML-RPC (Port 2001) funktioniert nur aus dem internen
+  Add-on-Netz (per SSH auf die HA-VM), das ist für den Dauerbetrieb zu zerbrechlich.
+- **Regel:** Raum im Mittel > 0,7 K über Soll bei Ventil ≥ 40 % offen → Offset +0,5 K. Raum ≥ 25 %
+  der Zeit unter Soll → vorigen Schritt zurücknehmen bzw. −0,5 K, wenn das Ventil noch nicht offen ist.
+- **Manueller Ring (Stufe 1–7):** Reicht der Offset nicht (Obergrenze erreicht bei zu warmem Raum
+  bzw. Raum unterversorgt trotz offenem Ventil), steht in `offset_aktion` **Ring −/Ring +** mit der
+  Zielstufe. Den Ring dreht man von Hand und trägt die Stufe in
+  `number.abgleich_<raum>_voreinstellung` ein; das wird mit Datum dokumentiert
+  (`sensor.abgleich_<raum>_ring_verlauf`), danach beginnt die Auswertung für den Raum neu.
+- **Schalter:** `switch.abgleich_offset_regler` = **„Abgleich automatisch anwenden“** (Standard aus,
+  dann nur Vorschläge). Je Raum `switch.abgleich_<raum>_offset_frei` zum Abwählen (Standard an).
+  `"offset_aus": "<Grund>"` im Raum nimmt ihn ganz heraus (z. B. Thermostat nicht montiert).
+- **Manuell gedreht:** Ist `input_boolean.heizplan_<rid>_manuell` an (Raum-Eintrag `manuell`), fasst
+  der Abgleich den Raum nicht an, genau wie der Heizplan.
+- **Funk-Schonung (Duty Cycle):** höchstens ein Schreibvorgang je 120 s und 4 pro Stunde, kein
+  Schreiben über 40 % Duty Cycle (`sensor.homematic_sv_dutycycle`).
+- **Begrenzungen:** je Raum ein Schritt pro 6 h, höchstens 1 K pro 24 h, Offset −3,5…+3,5 K,
+  mindestens 6 Heizstunden Daten in der Komfortphase seit der letzten Änderung, höchstens 2 Räume
+  je Durchgang, 3 h Pause nach manueller Sollwertänderung, nichts bei nicht erreichbarem Thermostat.
+- **Heizplan (AHC-Blueprint):** je Raum `"plan": "schedule.<heizplan>"`; nur die Komfortphase zählt,
+  frühestens 90 min nach dem Einschalten; Planwechsel gelten nicht als manuelle Änderung.
+- **Notfall:** Ist ein Raum mit erhöhtem Offset 2 h lang > 1 K unter Soll, gehen alle Räume auf ihren
+  Startoffset zurück und der automatische Abgleich schaltet sich aus.
+- **Protokoll:** `sensor.abgleich_protokoll` (letzte Änderung, Attribut `eintraege` mit den letzten 20).
+- **Lernphase:** Nach dem Aufdrehen aller Ringe braucht jeder Raum mindestens 6 Heizstunden in der
+  Komfortphase, bevor der erste Schritt kommt (praktisch 1–2 Heiztage). Bei 1 K pro Tag dauert ein
+  Raum, der weit drosseln muss, bis zu 4 Tage bis zur Offset-Grenze; erst dann kommt ein
+  Ring-Hinweis. Rechnen mit etwa einer Woche Heizbetrieb bis zum stabilen Stand.
 
 Einrichtung: `/etc/optolink/abgleich.json` (Vorlage
 `config/optolink-splitter/abgleich.example.json`) anlegen, dann `update`.

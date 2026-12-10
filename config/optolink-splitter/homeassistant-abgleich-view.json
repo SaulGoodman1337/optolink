@@ -448,7 +448,15 @@
     {
      "type": "tile",
      "entity": "switch.abgleich_offset_regler",
-     "name": "Offset-Regler aktiv (aus = Trockenlauf, nur Vorschläge)"
+     "name": "Abgleich automatisch anwenden"
+    },
+    {
+     "type": "markdown",
+     "content": "{%- set _h_abgleich = 1 -%}\n{%- set dc = states('sensor.homematic_sv_dutycycle') -%}\n{%- set an = is_state('switch.abgleich_offset_regler', 'on') -%}\n**Status:** {{ 'automatisch – der Regler setzt Offsets selbst' if an else 'nur Vorschläge – es wird nichts geschrieben' }}\n· Funk-Auslastung (Duty Cycle): **{{ dc }} %**{{ ' – zu hoch, Schreiben pausiert' if dc | float(0) > 40 else '' }}\n\n**Grenzen:** Offset −3,5 … +3,5 K in 0,5-K-Schritten · höchstens 1 K pro Raum und Tag · frühestens alle 6 h ein Schritt\n· erst nach ≥ 6 h Komfort-Heizen aus dem Heizplan · höchstens 1 Schreibvorgang je 2 min und 4 pro Stunde · Pause bei Duty Cycle > 40 %\n· jeder Schreibvorgang wird zurückgelesen, nur bestätigte Werte zählen.\n\n**Manuell gedreht:** Hat jemand ein Thermostat von Hand verstellt, fasst der Abgleich diesen Raum nicht an, bis „Heizplan übernehmen“ gedrückt wurde.\n\n**Ring 1–7:** Reicht der Offset nicht (Grenze erreicht und Raum weiter zu kalt/zu warm), steht in der Tabelle eine Empfehlung „Ring +/−“ – den Voreinstellring dann von Hand verstellen und die neue Stufe eintragen.\n\n**Lernphase:** nach dem Aufdrehen aller Ringe ca. 1–2 Heiztage bis zum ersten Schritt, etwa eine Woche bis die Offsets stabil sind."
+    },
+    {
+     "type": "markdown",
+     "content": "{%- set _h_abgleich = 1 -%}\n{%- set e = state_attr('sensor.abgleich_protokoll', 'eintraege') or [] -%}\n**Protokoll Offset-Änderungen** (neueste zuerst)\n{% if e | count == 0 %}\nNoch keine Änderung geschrieben.\n{% else %}\n{%- for x in e | reverse | list %}\n- {{ x.zeit }} · **{{ x.raum }}** {{ '%+.1f' | format(x.alt | float(0)) }} → {{ '%+.1f' | format(x.neu | float(0)) }} K · {{ x.grund }}\n{%- endfor %}\n{% endif %}"
     },
     {
      "type": "markdown",

@@ -6267,7 +6267,7 @@ views:
         content: '**Erinnerung vor dem ersten Lauf:** An allen Heizkörpern die manuelle Voreinstellung (Ring) **voll auf** stellen (Stufe 7) und die Stufe oben in der Tabelle „Ring (manuell 1-7)“ eintragen. Alle Thermostate auf die **gewünschte Raumtemperatur** stellen (nicht 30,5 °C); die Spalte Soll-Prüfung zeigt FEHLER, solange ein Thermostat noch zwangsweise offen steht. Reicht der Offset (−3,5…+3,5 K) nicht, steht in „Aktion“ Ring + / Ring −: dann den Ring von Hand um die genannte Stufe ändern und die neue Stufe eintragen.'
       - type: tile
         entity: switch.abgleich_offset_regler
-        name: Offset-Regler aktiv (aus = Trockenlauf, nur Vorschläge)
+        name: Abgleich automatisch anwenden
       - type: markdown
         content: '| Raum | Ring (manuell 1-7) | Offset (−3,5…+3,5 K) | Start | Aktion | Begründung | Soll-Prüfung |
 
