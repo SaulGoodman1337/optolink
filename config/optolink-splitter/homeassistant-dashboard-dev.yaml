@@ -4470,21 +4470,15 @@ views:
             grid_options:
               columns: full
           - type: markdown
-            content: >-
-              {% set a = state_attr('sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand', 'tabelle') or [] %}
-              {% set k = state_attr('sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand', 'kontext') or {} %}
-              **Prognose je Pausen-Drehzahl** (Soll {{ k.soll }} °C, Ventile {{ k.ventile }} %,
-              außen {{ k.aussen }} °C):
+            content: |-
+              {% set a = state_attr('sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand', 'tabelle') or [] -%}
+              {% set k = state_attr('sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand', 'kontext') or {} -%}
+              **Prognose je Pausen-Drehzahl** (Soll {{ k.soll }} °C, Ventile {{ k.ventile }} %, außen {{ k.aussen }} °C):
               {% for p in a if not p.vorboost %}
-              - {{ p.stufe }} %: {{ p.starts_h }} Starts/h, Kurzbrand {{ (p.p_kurz * 100) | round(0) }} %
-              {% endfor %}
+              - {{ p.stufe }} %: {{ p.starts_h }} Starts/h, Kurzbrand {{ (p.p_kurz * 100) | round(0) | int }} %
+              {%- endfor %}
 
-              Gemessen wird jeder Heizzyklus (Flamme aus bis zur nächsten Flamme aus).
-              Das Modell lernt daraus, wie lange ein Zyklus bei dieser Vorlauf-Solltemperatur,
-              dieser mittleren Thermostat-Ventilöffnung, dieser Außentemperatur und der
-              gewählten Pumpenstufe in der Brennerpause dauert. Mit **Lernregler** an wählt der
-              Wächter die Pausen-Stufe selbst (anfangs auch zum Ausprobieren); aus = feste
-              Normaldrehzahl, das Modell lernt trotzdem mit.
+              Gemessen wird jeder Heizzyklus (Flamme aus bis zur nächsten Flamme aus). Das Modell lernt daraus, wie lange ein Zyklus bei dieser Vorlauf-Solltemperatur, dieser mittleren Thermostat-Ventilöffnung, dieser Außentemperatur und der gewählten Pumpenstufe in der Brennerpause dauert. Mit **Lernregler** an wählt der Wächter die Pausen-Stufe selbst (anfangs auch zum Ausprobieren); aus = feste Normaldrehzahl, das Modell lernt trotzdem mit.
             grid_options:
               columns: full
 
