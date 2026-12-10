@@ -66,9 +66,14 @@ fortgeschrieben:
 Läuft die Wettervorhersage dem Kessel voraus (Kälteeinbruch, Warmfront), zeigt die
 Differenz, wie stark die träge gedämpfte Außentemperatur danebenliegt.
 
-## Automatik (optional, Standard aus)
+## Automatik (gesperrt, Standard)
 
-Erst einschalten, wenn der Vorschlag ein paar Tage plausibel war. Dann:
+**Standard: gesperrt.** Ohne `"auto": {"schreiben_erlaubt": true}` in der Konfiguration
+schreibt der Dienst nie D3/D4: `write_coding` verweigert, Befehle an Schalter und Taster
+werden ignoriert, und beide sind in HA nicht verfügbar (eigene Availability
+`openv/heizkurve/schreiben` = `offline`). Der Assistent lernt dann nur und schlägt vor.
+
+Nur wenn das Schreiben ausdrücklich erlaubt und der Schalter eingeschaltet ist:
 
 * **Niveau D4**: höchstens 1x täglich ab `niveau_uhrzeit` (04:30, vor der Tagphase),
   in Richtung „Niveau nächste Tagphase“, höchstens `max_niveau_schritt` (1 K) je Tag,
@@ -147,7 +152,7 @@ Verläufe). Braucht `custom:button-card`.
 `heizgrenze`, `hauszeitkonstante`, `kessel_daempfung`, `auskuehlung`, `gas_prognose_24h`,
 `prognosefehler`, `punkte`, `ta_spanne`, `rmse`, `schreibzugriffe`, `letzte_aktion`,
 `automatik_info`, `takt_risiko_jetzt|empfehlung|tag`, `takt_starts_jetzt|empfehlung`, `kurve` (Attribute `tabelle`, `punkte`), `prognose` (Attribut `stunden`);
-`switch.heizkurve_automatik`, `button.heizkurve_wiederherstellen`.
+`switch.heizkurve_automatik`, `button.heizkurve_wiederherstellen` (beide nur mit `schreiben_erlaubt`).
 
 ## Grenzen
 

@@ -82,7 +82,7 @@ CONFIG_FILE = os.environ.get("OPTOLINK_HEIZKURVE_CONFIG", "/etc/optolink/heizkur
 STATE_DIR = os.environ.get("OPTOLINK_HEIZKURVE_STATE_DIR", "/var/lib/optolink-heizkurve")
 TOKEN_FILE = "/etc/optolink/ha-token"
 APP_DIR = "/opt/optolink"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 P = "vitodens_200_wb2a_"
 DEFAULT_ENTITIES = {
@@ -129,6 +129,9 @@ DEFAULTS = {
         # Niveau nur senken, wenn der Pumpenwächter für das neue Vorlaufsoll höchstens diesen Anteil
         # Kurzbrände (< 2 min) erwartet; ohne Takt-Daten gilt keine Sperre.
         "max_takt_risiko": 0.4,
+        # Harte Sperre: ohne "schreiben_erlaubt": true schreibt der Dienst nie D3/D4,
+        # der Automatik-Schalter ist in HA nicht verfügbar (Daniel 10.12.2026: nur lernen + vorschlagen).
+        "schreiben_erlaubt": False,
     },
 }
 KONFIDENZ = {"keine": 0, "gering": 1, "mittel": 2, "gut": 3}
@@ -947,8 +950,15 @@ SENSORS = [
 ]
 
 
+def write_allowed(cfg: dict) -> bool:
+    return (cfg.get("auto") or {}).get("schreiben_erlaubt") is True
+
+
 def discovery_messages(base: str) -> list[tuple[str, dict]]:
     avail = f"{base}/heizkurve/availability"
+    # Schalter/Taster nur verfügbar, wenn Schreiben per Config erlaubt ist
+    write_avail = {"availability": [{"topic": avail}, {"topic": f"{base}/heizkurve/schreiben"}],
+                   "availability_mode": "all"}
     out = []
     for key, name, extra in SENSORS:
         cfg = {"name": name, "unique_id": f"optolink_heizkurve_{key}",
@@ -971,13 +981,13 @@ def discovery_messages(base: str) -> list[tuple[str, dict]]:
         "default_entity_id": "switch.heizkurve_automatik",
         "state_topic": f"{base}/heizkurve/automatik", "command_topic": f"{base}/heizkurve/automatik/set",
         "payload_on": "ON", "payload_off": "OFF", "icon": "mdi:robot", "entity_category": "config",
-        "availability_topic": avail, "device": DEVICE}))
+        **write_avail, "device": DEVICE}))
     out.append(("homeassistant/button/optolink_heizkurve/wiederherstellen/config", {
         "name": "Ausgangswerte wiederherstellen", "unique_id": "optolink_heizkurve_wiederherstellen",
         "default_entity_id": "button.heizkurve_wiederherstellen",
         "command_topic": f"{base}/heizkurve/wiederherstellen/set", "payload_press": "PRESS",
         "icon": "mdi:backup-restore", "entity_category": "config",
-        "availability_topic": avail, "device": DEVICE}))
+        **write_avail, "device": DEVICE}))
     return out
 
 
@@ -995,6 +1005,8 @@ def load_config(path: str = CONFIG_FILE) -> dict:
     for key in ("neigung_min", "neigung_max"):
         if not 0.2 <= float(cfg["auto"][key]) <= 3.5:
             raise ValueError(f"auto.{key} außerhalb 0.2..3.5")
+    if not isinstance(cfg["auto"]["schreiben_erlaubt"], bool):
+        raise ValueError("auto.schreiben_erlaubt muss true/false sein")
     if not 0.0 < float(cfg["auto"]["max_takt_risiko"]) <= 1.0:
         raise ValueError("auto.max_takt_risiko außerhalb 0..1")
     if cfg["auto"]["min_konfidenz"] not in KONFIDENZ:
@@ -1092,12 +1104,20 @@ class Service:
         client.publish(f"{self.base}/heizkurve/availability", "online", qos=1, retain=True)
         client.subscribe(f"{self.base}/heizkurve/automatik/set", qos=1)
         client.subscribe(f"{self.base}/heizkurve/wiederherstellen/set", qos=1)
+        if not write_allowed(self.cfg):
+            self.state["automatik"] = False
+        self.publish("schreiben", "online" if write_allowed(self.cfg) else "offline")
         self.publish("automatik", "ON" if self.state.get("automatik") else "OFF")
         print(f"MQTT verbunden ({reason_code}), Discovery veröffentlicht", flush=True)
         self.wake.set()
 
     def _on_message(self, client, userdata, msg):
         payload = msg.payload.decode(errors="replace").strip().upper()
+        if not write_allowed(self.cfg) and msg.topic.endswith(("/automatik/set", "/wiederherstellen/set")):
+            self.state["automatik"] = False
+            self.publish("automatik", "OFF")
+            print(f"{msg.topic} ignoriert: Schreiben per Config gesperrt", flush=True)
+            return
         if msg.topic.endswith("/automatik/set"):
             on = payload == "ON"
             self.state["automatik"] = on
@@ -1296,6 +1316,9 @@ class Service:
         topic = {"neigung": "heizkreis_m1_heizkennlinie_neigung_d3",
                  "niveau": "heizkreis_m1_heizkennlinie_niveau_d4"}[key]
         payload = f"{value:.1f}" if key == "neigung" else str(int(value))
+        if not write_allowed(self.cfg):
+            print(f"GESPERRT: {key} {payload} nicht geschrieben (auto.schreiben_erlaubt=false)", flush=True)
+            return False
         if not self.client:
             print(f"TROCKEN: {self.base}/{topic}/set {payload}")
             return False
@@ -1313,6 +1336,11 @@ class Service:
         acfg = self.cfg["auto"]
         local = dt.datetime.fromtimestamp(now)
         stamp = local.strftime("%d.%m. %H:%M")
+        if not write_allowed(self.cfg):
+            self.pending_action = None
+            self.state["automatik"] = False
+            s["automatik_info"] = "gesperrt: nur lernen und vorschlagen"
+            return
         if self.pending_action == "ausgangswerte":
             if cur["neigung"] is not None and cur["niveau"] is not None:
                 self.state["ausgangswerte"] = {"neigung": cur["neigung"], "niveau": cur["niveau"], "seit": stamp}

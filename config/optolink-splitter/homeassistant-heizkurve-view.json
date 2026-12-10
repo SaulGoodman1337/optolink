@@ -308,13 +308,7 @@
     },
     {
      "type": "markdown",
-     "content": "Standard **aus**: nur Vorschlag. Eingeschaltet schreibt der Assistent höchstens **1x täglich** das Niveau (D4, 1 K je Tag, Grenzen −5…+10 K) passend zur Wetterprognose der nächsten Tagphase und höchstens **1x pro Woche** die Neigung (D3, ±0,1, Grenzen 0,5…1,6), nur bei Konfidenz „mittel“ oder besser, nicht bei Kamin. Senken unterbleibt, wenn der Pumpenwächter für das neue Vorlaufsoll mehr als 40 % Kurzbrände (< 2 min) erwartet. Rücklesefehler schalten ab. *Ausgangswerte wiederherstellen* setzt die Werte vom Einschalten zurück."
-    },
-    {
-     "type": "tile",
-     "entity": "switch.heizkurve_automatik",
-     "vertical": false,
-     "name": "Automatik"
+     "content": "**Gesperrt.** Der Assistent lernt nur und macht Vorschläge; Neigung (D3) und Niveau (D4) ändert er nie selbst. Die Sperre sitzt im Dienst (`auto.schreiben_erlaubt: false` in `/etc/optolink/heizkurve.json`), der Automatik-Schalter ist deshalb in HA nicht verfügbar. Kennlinie von Hand unten einstellen."
     },
     {
      "type": "tile",
@@ -333,12 +327,6 @@
      "entity": "sensor.heizkurve_schreibzugriffe",
      "vertical": false,
      "name": "Schreibzugriffe D3/D4"
-    },
-    {
-     "type": "tile",
-     "entity": "button.heizkurve_wiederherstellen",
-     "vertical": false,
-     "name": "Ausgangswerte wiederherstellen"
     }
    ]
   },

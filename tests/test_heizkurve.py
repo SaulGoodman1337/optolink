@@ -195,6 +195,30 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(cfg["auto"]["min_konfidenz"], "mittel")
         self.assertIn("aussen", cfg["entities"])
 
+    def test_write_locked_by_default(self):
+        p = Path(__file__).resolve().parents[1] / "config" / "optolink-splitter" / "heizkurve.example.json"
+        cfg = hk.load_config(str(p))
+        self.assertIs(cfg["auto"]["schreiben_erlaubt"], False)
+        self.assertFalse(hk.write_allowed(cfg))
+        self.assertTrue(hk.write_allowed({"auto": {"schreiben_erlaubt": True}}))
+        self.assertFalse(hk.write_allowed({"auto": {"schreiben_erlaubt": "true"}}))  # nur echtes true
+
+    def test_write_coding_refuses_when_locked(self):
+        from types import SimpleNamespace
+        sent = []
+        fake = SimpleNamespace(cfg={"auto": {"schreiben_erlaubt": False}}, base="openv", state={},
+                               client=SimpleNamespace(publish=lambda *a, **k: sent.append(a)))
+        self.assertFalse(hk.Service.write_coding(fake, "niveau", 1.0))
+        self.assertEqual(sent, [])
+        self.assertNotIn("schreibzugriffe", fake.state)
+
+    def test_switch_needs_write_availability(self):
+        msgs = dict(hk.discovery_messages("openv"))
+        sw = msgs["homeassistant/switch/optolink_heizkurve/automatik/config"]
+        self.assertEqual(sw["availability_mode"], "all")
+        self.assertIn({"topic": "openv/heizkurve/schreiben"}, sw["availability"])
+        self.assertNotIn("availability_topic", sw)
+
     def test_missing_weather_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "c.json")
