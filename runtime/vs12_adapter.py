@@ -4,6 +4,7 @@ import optolinkvs2
 import optolinkvs1
 import viconn_util
 from c_settings_adapter import settings
+from logger_util import logger
 
 
 VS2 = not settings.vs1protocol
@@ -16,9 +17,21 @@ def init_protocol(ser:serial.Serial) -> bool:
         return optolinkvs1.init_protocol(ser)
 
 
+# community-scripts: P300 response must match the request. A CRC-valid
+# answer for another address or length (stale reply after a timeout or
+# resync) is rejected with 0xAD instead of being published under the
+# requested name. VS1/KW has no address echo and no checksum, so nothing
+# can be checked there.
+RETCODE_RESP_MISMATCH = 0xAD
+
 def read_datapoint_ext(addr:int, rdlen:int, ser:serial.Serial) -> tuple[int, int, bytearray]: 
     if(VS2):
-        return optolinkvs2.read_datapoint_ext(addr, rdlen, ser)
+        retcode, raddr, data = optolinkvs2.read_datapoint_ext(addr, rdlen, ser)
+        if retcode == 0x01 and (raddr != addr or len(data) != (rdlen & 0xFF)):
+            logger.warning(f"P300 response mismatch: requested 0x{addr:04X}/{rdlen}, "
+                           f"got 0x{raddr:04X}/{len(data)}; value dropped")
+            return RETCODE_RESP_MISMATCH, addr, bytearray()
+        return retcode, raddr, data
     else:
         return optolinkvs1.read_datapoint_ext(addr, rdlen, ser)
 
