@@ -372,6 +372,8 @@ Sind alle Ringe voll offen (Stufe 8), erledigt der Dienst den hydraulischen Abgl
 (`temperature`), ohne Sensor mit dem Thermostat-Messwert.
 
 Voreinstellung (Ring am Ventileinsatz): Skala 1–8, **8 = voll offen**, 1 = stärkste Drosselung.
+Ventile mit anderer Skala (z. B. 1–6) bekommen in der Raum-Config `"ring_max": 6`; die höchste
+Stufe ist immer voll offen, das Stufenfeld im Dashboard geht dann nur bis dahin.
 Die Kerbe am Ventil ist die Ablesemarke: Die Zahl, die auf der Kerbe steht, ist die eingestellte Stufe.
 
 - **Schreibweg (HM-CC-RT-DN):** `homematicip_local.put_paramset` mit `device_address` (ohne

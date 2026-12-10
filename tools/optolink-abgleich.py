@@ -305,6 +305,11 @@ def last_change_age(series: Series, now: float, plan: Series | None = None,
     return None if last is None else (now - last) / 3600
 
 
+def room_ring_max(room: dict) -> float:
+    """Highest (= fully open) presetting ring of a room's valve; scales differ (1-6, 1-8)."""
+    return float(room.get("ring_max") or OFFSET_DEFAULTS["ring_max"])
+
+
 def _ring_advice(direction: int, ring: float | None, c: dict, why: str) -> tuple[str, float, str]:
     """Ring hint; the second tuple member (offset) is unused for ring actions."""
     name = "Ring +" if direction > 0 else "Ring -"
@@ -560,7 +565,7 @@ def discovery_messages(base: str, rooms: list[dict], offset_enabled: bool = Fals
             "default_entity_id": f"number.abgleich_{rid}_voreinstellung",
             "state_topic": f"{base}/abgleich/{rid}/voreinstellung",
             "command_topic": f"{base}/abgleich/{rid}/voreinstellung/set",
-            "min": 1, "max": 8, "step": 0.5, "mode": "box", "icon": "mdi:knob",
+            "min": 1, "max": room_ring_max(r), "step": 0.5, "mode": "box", "icon": "mdi:knob",
             "availability_topic": avail, "device": DEVICE}))
     if offset_enabled:
         def switch(uid, name, topic, icon):
@@ -742,10 +747,11 @@ class Service:
             return
         parts = msg.topic.split("/")
         rid = parts[-3] if len(parts) >= 3 else None
-        if rid not in {r["id"] for r in self.rooms}:
+        room = next((r for r in self.rooms if r["id"] == rid), None)
+        if room is None:
             return
         val = _num(msg.payload.decode(errors="replace").strip())
-        if val is None or not 1 <= val <= 8:
+        if val is None or not 1 <= val <= room_ring_max(room):
             return
         st = self.state.setdefault(rid, {})
         if st.get("stufe") == val:
@@ -928,7 +934,7 @@ class Service:
             ores["zwangsoffen"] = res.get("zwangsoffen")
             self._soll_check(r, st, res)
             aktion, new, grund = decide_offset(
-                ores, offsets[rid], st["offset_start"], oc, hours_since_change=hours,
+                ores, offsets[rid], st["offset_start"], {**oc, "ring_max": room_ring_max(r)}, hours_since_change=hours,
                 day_change=sum(abs(c[1]) for c in hist_ch),
                 setpoint_age_h=res.get("_setpoint_age"), available=bool(res.get("_available")),
                 ring=st.get("stufe"))
@@ -1044,6 +1050,8 @@ def self_test() -> int:
     assert decide_offset(cold, 1.0, 0, {}, **kw)[:2] == ("-", 0.5)          # take step back
     assert decide_offset(cold, 0, 0, {}, ring=4, **kw)[0] == "Ring +"      # valve open: ring up
     assert decide_offset(cold, 0, 0, {}, ring=8, **kw)[0] == "halten"      # ring maxed: curve/pump
+    assert decide_offset(cold, 0, 0, {"ring_max": 6}, ring=6, **kw)[0] == "halten"  # 1-6 valve maxed
+    assert room_ring_max({"ring_max": 6}) == 6 and room_ring_max({}) == 8
     cold_s = [{"t": t0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
     assert emergency_room(cold_s, 1.0, 0.0, {}) and not emergency_room(cold_s, 0.0, 0.0, {})
     assert not emergency_room(cold_s[:10], 1.0, 0.0, {})

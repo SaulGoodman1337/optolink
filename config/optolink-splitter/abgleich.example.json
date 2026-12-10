@@ -55,7 +55,8 @@
       "temperature": "sensor.temperaturschlafzimmer_temperature",
       "address": "HMSERIAL05",
       "plan": "schedule.heizplanschlafzimmer",
-      "manuell": "input_boolean.heizplan_schlafzimmer_manuell"
+      "manuell": "input_boolean.heizplan_schlafzimmer_manuell",
+      "ring_max": 6
     },
     {
       "id": "buro",
@@ -75,7 +76,8 @@
       "temperature": "sensor.temperaturdario_temperature",
       "address": "HMSERIAL07",
       "plan": "schedule.heizplandario",
-      "manuell": "input_boolean.heizplan_dario_manuell"
+      "manuell": "input_boolean.heizplan_dario_manuell",
+      "ring_max": 6
     }
   ],
   "heating_active": "binary_sensor.vitodens_200_wb2a_heizkreis_m1_pumpe_ausgang",
