@@ -121,7 +121,7 @@ DEFAULTS = {
         "niveau_min": -5, "niveau_max": 10,
         "neigung_min": 0.5, "neigung_max": 1.6,
         "niveau_uhrzeit": "04:30", "neigung_wochentag": 6,
-        "max_niveau_schritt": 2, "neigung_schritt": 0.1,
+        "max_niveau_schritt": 1, "neigung_schritt": 0.1,
         "min_konfidenz": "mittel",
     },
 }
@@ -1349,7 +1349,7 @@ def self_test() -> int:
     acfg = DEFAULTS["auto"]
     at5 = dt.datetime(2026, 12, 10, 5, 0)
     assert decide_auto(now_local=at5, state={}, acfg=acfg, konf="gut", neigung=0.8, niveau=3,
-                       opt={"neigung": 0.8, "niveau": 3}, niv_rec={"niveau": 6}, blockers=[]) == ("niveau", 5.0)
+                       opt={"neigung": 0.8, "niveau": 3}, niv_rec={"niveau": 6}, blockers=[]) == ("niveau", 4.0)
     assert decide_auto(now_local=at5, state={}, acfg=acfg, konf="gut", neigung=0.8, niveau=9,
                        opt=None, niv_rec={"niveau": 15}, blockers=[]) == ("niveau", 10.0)  # Grenze 10
     assert decide_auto(now_local=at5, state={"auto_niveau_tag": "2026-12-10"}, acfg=acfg, konf="gut",

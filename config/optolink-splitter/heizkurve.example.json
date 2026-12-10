@@ -10,7 +10,7 @@
     "neigung_max": 1.6,
     "niveau_uhrzeit": "04:30",
     "neigung_wochentag": 6,
-    "max_niveau_schritt": 2,
+    "max_niveau_schritt": 1,
     "neigung_schritt": 0.1,
     "min_konfidenz": "mittel"
   }
