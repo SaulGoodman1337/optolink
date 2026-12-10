@@ -186,8 +186,25 @@ runtime_patch_files=(
   c_polllist.py
   optolinkvs2_switch.py
 )
+# Seit 2026-12: runtime/ im Repository enthält Upstream c1ee204 mit allen
+# Patches als Commits. Ist es vorhanden (Repo-Snapshot oder .deb-Payload),
+# werden diese Dateien direkt installiert; die Patcher unten laufen danach
+# nur noch als Prüfung (sie sind auf einem fertigen Baum ein No-op, siehe
+# tests/test_runtime_tree.py). Alle dabei ersetzten Dateien kommen ins
+# Backup und in den Rollback.
+runtime_tree=""
+if [[ -n "${COMMUNITY_SCRIPTS_ROOT:-}" && -f "${COMMUNITY_SCRIPTS_ROOT}/runtime/optolinkvs2_switch.py" ]]; then
+  runtime_tree="${COMMUNITY_SCRIPTS_ROOT}/runtime"
+  while IFS= read -r -d '' f; do
+    rel="$(basename "$f")"
+    [[ "$rel" == "pump_guard.py" || "$rel" == "fan_p06.py" ]] && continue
+    [[ " ${runtime_patch_files[*]} " == *" $rel "* ]] || runtime_patch_files+=("$rel")
+  done < <(find "$runtime_tree" -maxdepth 1 -name '*.py' -print0 | sort -z)
+fi
 for rel in "${runtime_patch_files[@]}"; do
-  cp -a "$APP_DIR/$rel" "$APP_DIR/$rel.bak-$STAMP"
+  if [[ -f "$APP_DIR/$rel" ]]; then
+    cp -a "$APP_DIR/$rel" "$APP_DIR/$rel.bak-$STAMP"
+  fi
 done
 had_pumpguard=0
 if [[ -f "$APP_DIR/pump_guard.py" ]]; then
@@ -244,6 +261,15 @@ rollback_profile() {
 }
 
 cp "$tmp" "$APP_DIR/homeassistant_poll_list.py"
+
+if [[ -n "$runtime_tree" ]]; then
+  echo "Installing patched runtime from $runtime_tree ..."
+  for rel in "${runtime_patch_files[@]}"; do
+    if [[ -f "$runtime_tree/$rel" ]]; then
+      install -m 0644 -o optolink -g optolink "$runtime_tree/$rel" "$APP_DIR/$rel"
+    fi
+  done
+fi
 
 echo "Applying validated read-only VS1 GFA runtime integration..."
 if ! "$APP_DIR/venv/bin/python" "$gfa_patcher_tmp" --apply; then
@@ -384,16 +410,24 @@ for node in tree.body:
         values[name] = ast.literal_eval(node.value)
     except Exception:
         pass
-    if name in {"vs1protocol", "olbreath", "mqtt_retain"}:
+    if name in {"vs1protocol", "olbreath", "mqtt_retain", "mqtt_no_redundant"}:
         nodes[name] = node
 
 if values.get("port_vitoconnect") is not None:
     raise SystemExit("Permanent VS1/P300 requires port_vitoconnect=None; refusing profile activation.")
-if set(nodes) != {"vs1protocol", "olbreath", "mqtt_retain"}:
+if not {"vs1protocol", "olbreath", "mqtt_retain"} <= set(nodes):
     raise SystemExit("Could not uniquely locate vs1protocol, olbreath and mqtt_retain settings.")
 
+# mqtt_no_redundant=True: unveränderte Werte nicht erneut senden (gemessen
+# 2026-12-09: 66 % von 531 Nachrichten/min waren Wiederholungen). Werte sind
+# retained, HA und Broker behalten den letzten Stand. Nur setzen, wenn die
+# Zeile in settings_ini.py existiert (Upstream-Default ist False).
+managed = [("vs1protocol", use_vs1), ("olbreath", 0.025), ("mqtt_retain", True)]
+if "mqtt_no_redundant" in nodes:
+    managed.append(("mqtt_no_redundant", True))
+
 lines = src.splitlines(keepends=True)
-for name, value in (("vs1protocol", use_vs1), ("olbreath", 0.025), ("mqtt_retain", True)):
+for name, value in managed:
     node = nodes[name]
     if node.lineno != getattr(node, "end_lineno", node.lineno):
         raise SystemExit(f"{name} must be a one-line top-level assignment.")

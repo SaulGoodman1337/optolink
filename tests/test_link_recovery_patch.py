@@ -6,7 +6,6 @@ like upstream optolinkvs2_switch.py.
 """
 import importlib.util
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 

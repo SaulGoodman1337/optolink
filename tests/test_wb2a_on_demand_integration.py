@@ -15,8 +15,7 @@ from handover_acceleration.scheduler import (
     BoundedDemandBatcher, ReadKind, TicketState,
 )
 from test_handover_acceleration import (
-    FakeClock, FakePort, ACK, DEVICE_ID, P300_ID,
-    expect_attached_vs1, expect_p300, p300_reply, expect_vs1,
+    FakeClock, FakePort, expect_attached_vs1, expect_p300, expect_vs1,
 )
 from test_handover_fc03_fixed import response
 

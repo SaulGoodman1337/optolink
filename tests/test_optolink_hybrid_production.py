@@ -5,7 +5,6 @@ import importlib.util
 from pathlib import Path
 import re
 import subprocess
-import sys
 import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET

@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# optolink-deploy: spielt den Inhalt des Pakets optolink-splitter-ha
+# (/usr/share/optolink-splitter-ha) auf dem LXC ein.
+#
+#   optolink-deploy            Backup -> Einspielen -> Gesundheitsprüfung,
+#                              bei Fehler automatisch zurück zum Backup
+#   optolink-deploy --diff     nur vergleichen: was würde sich ändern?
+#   optolink-deploy --check    nur Gesundheitsprüfung
+#
+# Das Einspielen selbst nutzt dieselben, seit Monaten erprobten Skripte wie
+# der frühere Download-Weg (tools/optolink-splitter-update.sh und das
+# Profil-Skript), nur mit dem Paketinhalt als Quelle statt eines Downloads.
+# Konfiguration (/etc/optolink/*, settings_ini.py) wird nicht überschrieben.
+set -euo pipefail
+
+PAYLOAD="${OPTOLINK_PAYLOAD:-/usr/share/optolink-splitter-ha}"
+APP_DIR=/opt/optolink
+BACKUP_ROOT=/opt/optolink-backups
+STATE_DIR=/var/lib/optolink-splitter-ha
+HEALTH_TIMEOUT="${OPTOLINK_HEALTH_TIMEOUT:-180}"
+VERSION="$(cat "$PAYLOAD/VERSION" 2>/dev/null || echo unbekannt)"
+
+log()  { printf '[optolink-deploy] %s\n' "$*" >&2; }
+die()  { log "FEHLER: $*"; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "nur als root"
+[[ -f "$PAYLOAD/tools/optolink-splitter-update.sh" ]] || die "Paketinhalt fehlt in $PAYLOAD"
+
+md5_of() { [[ -f "$1" ]] && md5sum "$1" | cut -d' ' -f1 || echo fehlt; }
+
+diff_report() {
+  local changed=0 f rel dst
+  for f in "$PAYLOAD"/runtime/*.py; do
+    rel="$(basename "$f")"; dst="$APP_DIR/$rel"
+    if [[ "$(md5_of "$f")" != "$(md5_of "$dst")" ]]; then
+      echo "runtime   $rel"; changed=$((changed + 1))
+    fi
+  done
+  # Dieselbe Dateiliste, die das Update-Skript installiert
+  while read -r _ src dst _; do
+    dst="${dst//\"/}"; dst="${dst/\$APP_DIR/$APP_DIR}"
+    [[ "$dst" == /* && "$dst" != *.service && "$dst" != *.timer ]] || continue
+    if [[ "$(md5_of "$PAYLOAD/$src")" != "$(md5_of "$dst")" ]]; then
+      echo "datei     $dst"; changed=$((changed + 1))
+    fi
+  done < <(grep -E '^install_repo_file ' "$PAYLOAD/tools/optolink-splitter-update.sh")
+  for f in "$PAYLOAD"/config/optolink-splitter/*.service "$PAYLOAD"/config/optolink-splitter/*.timer; do
+    dst="/etc/systemd/system/$(basename "$f")"
+    if [[ "$(md5_of "$f")" != "$(md5_of "$dst")" ]]; then
+      echo "unit      $dst"; changed=$((changed + 1))
+    fi
+  done
+  echo "Abweichungen: $changed (Paket $VERSION)"
+}
+
+health_check() {
+  local deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) unit bad
+  log "Gesundheitsprüfung (max. ${HEALTH_TIMEOUT} s) ..."
+  # 1. Splitter und alle aktivierten Dienste laufen
+  while :; do
+    bad=""
+    for unit in $(systemctl list-unit-files 'optolink-*.service' --state=enabled --no-legend | awk '{print $1}'); do
+      [[ "$unit" == optolink-clock-sync.service ]] && continue
+      systemctl is-active --quiet "$unit" || bad+=" $unit"
+    done
+    [[ -z "$bad" ]] && break
+    (( $(date +%s) < deadline )) || { log "nicht aktiv:$bad"; return 1; }
+    sleep 5
+  done
+  # 2. Splitter liefert frische Werte über MQTT (nicht gespeicherte Nachricht)
+  local remaining=$(( deadline - $(date +%s) )); (( remaining < 30 )) && remaining=30
+  if ! timeout $(( remaining + 10 )) runuser -u optolink -- "$APP_DIR/venv/bin/python" - "$remaining" <<'PY'
+import sys, time
+sys.path.insert(0, "/opt/optolink")
+import paho.mqtt.client as mqtt
+from c_settings_adapter import settings
+host, _, port = settings.mqtt_broker.partition(":")
+topic = (getattr(settings, "mqtt_topic", None) or "openv") + "/#"
+live = []
+c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+user = getattr(settings, "mqtt_user", None)
+if user and ":" in user:
+    u, p = user.split(":", 1); c.username_pw_set(u, p)
+base = topic[:-2]
+def on_message(cl, ud, m):
+    # nur echte Splitter-Werte zählen: <basis>/<datenpunkt>, nicht retained,
+    # keine Befehle/Antworten und keine Zusatzdienste (<basis>/<dienst>/...)
+    rest = m.topic[len(base) + 1:] if m.topic.startswith(base + "/") else ""
+    if not m.retain and rest and "/" not in rest and rest not in ("resp", "cmnd", "LWT"):
+        live.append(m.topic)
+c.on_message = on_message
+c.connect(host, int(port or 1883)); c.subscribe(topic); c.loop_start()
+end = time.time() + float(sys.argv[1])
+while time.time() < end and len(live) < 3:
+    time.sleep(0.5)
+c.loop_stop()
+print(f"live MQTT messages: {len(live)} {live[:3]}")
+sys.exit(0 if len(live) >= 3 else 1)
+PY
+  then
+    log "keine frischen MQTT-Werte vom Splitter"; return 1
+  fi
+  log "Gesundheitsprüfung OK"
+}
+
+backup() {
+  local ts dir
+  ts="$(date +%Y%m%d-%H%M%S)"
+  dir="$BACKUP_ROOT/$ts-pre-deb-${VERSION//[^A-Za-z0-9.+-]/_}"
+  install -d -m 0700 "$dir"
+  local -a extra=()
+  local p
+  for p in /usr/local/bin/optolink-* /usr/local/bin/wb2a-* /etc/systemd/system/optolink-* \
+           /etc/community-scripts-private.conf /usr/local/lib/community-scripts /usr/bin/update; do
+    [[ -e "$p" || -L "$p" ]] && extra+=("${p#/}")
+  done
+  tar -C / -czf "$dir/files.tar.gz" \
+    --exclude='opt/optolink/venv' --exclude='opt/optolink/.git' \
+    --exclude='opt/optolink/*.log*' --exclude='opt/optolink/__pycache__' \
+    --exclude='opt/optolink/*.bak-*' \
+    opt/optolink "${extra[@]}"
+  systemctl list-unit-files 'optolink-*' --no-legend > "$dir/unit-states.txt" || true
+  cat "$STATE_DIR/deployed-version" > "$dir/previous-version.txt" 2>/dev/null || echo none > "$dir/previous-version.txt"
+  echo "$dir"
+}
+
+restore() {
+  local dir="$1" unit
+  log "Rollback aus $dir ..."
+  systemctl stop optolink-splitter.service || true
+  tar -C / -xzf "$dir/files.tar.gz"
+  systemctl daemon-reload
+  while read -r unit state _; do
+    [[ "$unit" == *.service || "$unit" == *.timer ]] || continue
+    [[ "$state" == enabled ]] && systemctl enable "$unit" >/dev/null 2>&1 || true
+  done < "$dir/unit-states.txt"
+  systemctl restart optolink-splitter.service
+  for unit in $(systemctl list-unit-files 'optolink-*.service' --state=enabled --no-legend | awk '{print $1}'); do
+    [[ "$unit" == optolink-splitter.service || "$unit" == optolink-clock-sync.service ]] && continue
+    systemctl restart "$unit" || true
+  done
+}
+
+case "${1:-}" in
+  --diff)  diff_report; exit 0 ;;
+  --check) health_check; exit $? ;;
+  "") ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
+esac
+
+[[ -f "$APP_DIR/settings_ini.py" ]] || die "keine Splitter-Installation in $APP_DIR"
+exec 9>/run/optolink-deploy.lock
+flock -n 9 || die "läuft bereits"
+
+log "Paket $VERSION einspielen"
+diff_report >&2 || true
+bdir="$(backup)"
+log "Backup: $bdir"
+
+if OPTOLINK_DEB=1 \
+   COMMUNITY_SCRIPTS_ROOT="$PAYLOAD" \
+   COMMUNITY_SCRIPTS_REPO="${COMMUNITY_SCRIPTS_REPO:-SaulGoodman1337/optolink}" \
+   COMMUNITY_SCRIPTS_REF="${COMMUNITY_SCRIPTS_REF:-main}" \
+   bash "$PAYLOAD/tools/optolink-splitter-update.sh" && health_check; then
+  install -d -m 0755 "$STATE_DIR"
+  echo "$VERSION" > "$STATE_DIR/deployed-version"
+  log "Version $VERSION aktiv"
+  exit 0
+fi
+
+restore "$bdir"
+if health_check; then
+  log "Rollback erfolgreich, vorherige Version läuft wieder. Paket $VERSION ist NICHT aktiv."
+else
+  log "Rollback eingespielt, Gesundheitsprüfung schlägt aber weiter fehl. Bitte prüfen!"
+fi
+exit 1

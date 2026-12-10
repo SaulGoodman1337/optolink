@@ -12,7 +12,7 @@ from handover_acceleration.continuous_runtime import OnDemandReadonlyRuntime
 from handover_acceleration.ingress_epoch import IngressEpoch
 from handover_acceleration.pending_refresh import PendingReadbackLedger
 from handover_acceleration.phase_planner import Budget
-from handover_acceleration.scheduler import ReadKind, StaleReading
+from handover_acceleration.scheduler import ReadKind
 from handover_acceleration.dispatcher_patch import patch_dispatcher
 from test_handover_dispatcher_patch import UPSTREAM_EXCERPT
 from test_handover_acceleration import (

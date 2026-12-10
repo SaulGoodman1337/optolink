@@ -1,0 +1,14 @@
+# Statische Prüfung für CI (ci.yml). Bewusst schmal: Syntaxfehler (E9) und
+# Pyflakes (F), also echte Fehler wie undefinierte Namen. Stilregeln folgen
+# später schrittweise, damit kein Großumbau nötig ist.
+target-version = "py311"
+extend-exclude = ["tools/research", "docs", "runtime"]  # runtime/ = Upstream-Code
+
+[lint]
+select = ["E9", "F"]
+
+[lint.per-file-ignores]
+# Hybrid-Laufzeit: Module sind per Manifest/Hash freigegeben und werden hier
+# nicht automatisch umgeschrieben.
+"tools/handover_acceleration/**" = ["F401", "F841"]
+"tests/test_handover*.py" = ["F401", "F402", "F811"]

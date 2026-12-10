@@ -121,6 +121,24 @@ poll_list = {
 
     "domains": [
         # -----------------------------------------------------------------
+        # Outside temperature with plausibility filter: a corrupted frame
+        # (e.g. 2026-11-11, -1628.9 °C) is shown as unknown instead of
+        # landing in the long-term statistics.
+        # -----------------------------------------------------------------
+        {
+            "domain": "sensor",
+            "unit_of_measurement": "°C",
+            "device_class": "temperature",
+            "state_class": "measurement",
+            "suggested_display_precision": 1,
+            "value_template": "{% set v = value | float(none) %}{{ v if v is not none and -50 <= v <= 60 else 'None' }}",
+            "poll": [
+                ("NORMAL",   "aussentemperatur",                   0x0800, 2, 0.1, True),
+                ("SLOW", "aussentemperatur_tiefpass",          0x5525, 2, 0.1, True),
+                ("SLOW", "aussentemperatur_gedaempft",         0x5527, 2, 0.1, True),
+            ],
+        },
+        # -----------------------------------------------------------------
         # Temperatures
         # -----------------------------------------------------------------
         {
@@ -130,9 +148,6 @@ poll_list = {
             "state_class": "measurement",
             "suggested_display_precision": 1,
             "poll": [
-                ("NORMAL",   "aussentemperatur",                   0x0800, 2, 0.1, True),
-                ("SLOW", "aussentemperatur_tiefpass",          0x5525, 2, 0.1, True),
-                ("SLOW", "aussentemperatur_gedaempft",         0x5527, 2, 0.1, True),
                 ("FAST",   "kesseltemperatur",                   0x0810, 2, 0.1, True),
                 ("FAST",   "kessel_solltemperatur_effektiv",     0x555A, 2, 0.1, True),
                 ("NORMAL", "abgastemperatur",                    0x0816, 2, 0.1, True),
@@ -1228,9 +1243,9 @@ poll_list = {
                     "name": "raumregelung_raumtemperatur",
                     "icon": "mdi:home-thermometer-outline",
                     "state_topic": "{mqtt_base}/room_control/status",
-                    "value_template": "{{ value_json.room_c }}",
+                    "value_template": "{{ value_json.room_c if value_json.room_c is defined and value_json.room_c is not none else 'None' }}",
                     "json_attributes_topic": "{mqtt_base}/room_control/status",
-                    "json_attributes_template": "{{ {'sensoren': value_json.sensors, 'anzahl': value_json.sensor_count, 'mittelung': value_json.aggregation} | tojson }}",
+                    "json_attributes_template": "{{ {'sensoren': value_json.sensors | default({}), 'anzahl': value_json.sensor_count | default(0), 'mittelung': value_json.aggregation | default(None)} | tojson }}",
                 },
                 {
                     "name": "raumregelung_wirksamer_raumsollwert",

@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from handover_acceleration.scheduler import (
-    OwnerGfaProvenance, ReadKind, QueueBusy, SchedulingError, StaleReading,
+    OwnerGfaProvenance, QueueBusy, SchedulingError, StaleReading,
 )
 from test_handover_acceleration import FakeClock
 
