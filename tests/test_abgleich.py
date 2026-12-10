@@ -80,7 +80,7 @@ class StepIntegrationTest(unittest.TestCase):
         svc = object.__new__(ab.Service)
         svc.cfg = {"force_open_c": 28}
         svc.rooms = [{"id": "a", "name": "A", "address": "X1"}, {"id": "b", "name": "B", "address": "X2"}]
-        svc.ocfg = dict(ab.OFFSET_DEFAULTS)
+        svc.ocfg = {**ab.OFFSET_DEFAULTS, "min_write_gap_s": 0, "readback_delay_s": 0}
         svc.ha_url, svc.base = "http://x", "openv"
         svc.state = {"_offset": {"aktiv": live},
                      "a": {"offset_frei": frei, "stufe": 7.0}, "b": {"offset_frei": frei, "stufe": 7.0}}
@@ -89,8 +89,10 @@ class StepIntegrationTest(unittest.TestCase):
         svc._save_state = lambda: None
         self.dev = dict(offsets or {"X1": 0.0, "X2": 0.0})
         self.writes = []
-        ab.read_offset = lambda url, tok, room, ch: self.dev.get(room["address"])
-        def w(url, tok, room, ch, val):
+        self.ha = {"sensor.homematic_sv_dutycycle": "10"}
+        ab.ha_state = lambda url, tok, e: self.ha.get(e)
+        ab.read_offset = lambda url, tok, room: self.dev.get(room["address"])
+        def w(url, tok, room, val, delay=0):
             self.writes.append((room["address"], val)); self.dev[room["address"]] = val
             return val
         ab.write_offset = w
@@ -153,3 +155,52 @@ class StepIntegrationTest(unittest.TestCase):
         self.assertTrue(st["soll_pruefung"].startswith("FEHLER"))
         svc._soll_check({"soll": 21}, st, {"_setpoint": 21.0})
         self.assertTrue(st["soll_pruefung"].startswith("OK"))
+
+    def test_duty_cycle_blocks_write(self):
+        svc = self.make()
+        self.ha["sensor.homematic_sv_dutycycle"] = "55"
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [])
+        self.assertIn("Duty Cycle", svc.state["a"]["grund"])
+
+    def test_write_gap_spreads_writes(self):
+        svc = self.make()
+        svc.ocfg["min_write_gap_s"] = 120
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [("X1", 0.5)])          # second room waits
+        self.assertIn("Funk-Schonung", svc.state["b"]["grund"])
+        self.assertEqual(len(svc.state["_offset"]["protokoll"]), 1)
+
+    def test_manual_room_untouched(self):
+        svc = self.make()
+        svc.rooms[0]["manuell"] = "input_boolean.heizplan_a_manuell"
+        self.ha["input_boolean.heizplan_a_manuell"] = "on"
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [("X2", 0.5)])
+        self.assertIn("manuell", svc.state["a"]["grund"])
+
+    def test_excluded_room(self):
+        svc = self.make()
+        svc.rooms[0]["offset_aus"] = "Thermostat nicht montiert"
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertEqual(self.writes, [("X2", 0.5)])
+        self.assertEqual(svc.state["a"]["aktion"], "aus")
+
+    def test_frei_default_on(self):
+        svc = self.make()
+        del svc.state["a"]["offset_frei"]
+        svc._offset_step({"a": self.res(), "b": self.res()}, "t", T0)
+        self.assertIn(("X1", 0.5), self.writes)
+
+
+class OffsetIndexTest(unittest.TestCase):
+    def test_index(self):
+        self.assertEqual(ab.offset_to_index(0.0), 7)
+        self.assertEqual(ab.offset_to_index(-3.5), 0)
+        self.assertEqual(ab.offset_to_index(3.5), 14)
+        self.assertEqual(ab.index_to_offset(8), 0.5)
+        self.assertEqual(ab.index_to_offset("6"), -0.5)
+        self.assertEqual(ab.index_to_offset(1.5), 1.5)     # HmIP float in K
+        self.assertIsNone(ab.index_to_offset(None))
+        self.assertEqual(ab.index_to_offset(0.0, hmip=True), 0.0)    # HmIP 0 K, not index 0
+        self.assertEqual(ab.index_to_offset(2, hmip=True), 2.0)
