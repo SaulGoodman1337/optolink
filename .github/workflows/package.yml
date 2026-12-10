@@ -78,7 +78,16 @@ jobs:
           GPG_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          SUITE=testing; [ "${GITHUB_REF_NAME}" = "main" ] && SUITE=stable
+          # main -> stable; jeder andere Branch bekommt einen eigenen Kanal
+          # testing-<letzter Pfadteil>, z. B. testing-qi2fab. So überholen sich
+          # parallele Branches nicht mehr gegenseitig; der Host wählt per
+          # Suites: in /etc/apt/sources.list.d/optolink.sources, wem er folgt.
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            SUITE=stable
+          else
+            SUITE="testing-$(basename "${GITHUB_REF_NAME}" | sed 's/^project-thread-//; s/[^a-z0-9.-]/-/g')"
+          fi
+          echo "Kanal: $SUITE"
           cd repo-pages
           mkdir -p "pool/$SUITE"
           cp ../dist/*.deb "pool/$SUITE/"
@@ -120,7 +129,13 @@ jobs:
           git add -A
           git -c user.name="Daniel Kromberg" -c user.email="4953452+SaulGoodman1337@users.noreply.github.com" \
             commit -q -m "apt: ${{ needs.build.outputs.version }} nach $SUITE" || { echo "nichts zu tun"; exit 0; }
-          for i in 1 2 3; do
-            git push origin HEAD:gh-pages && break
+          pushed=0
+          for i in 1 2 3 4 5; do
+            if git push origin HEAD:gh-pages; then pushed=1; break; fi
+            sleep $((i * 10))
             git fetch origin gh-pages && git rebase origin/gh-pages || exit 1
           done
+          if [ "$pushed" != 1 ]; then
+            echo "::error::Push auf gh-pages nach 5 Versuchen fehlgeschlagen, Paket ist NICHT veröffentlicht"
+            exit 1
+          fi
