@@ -155,6 +155,10 @@ cs_repo_fetch tools/optolink-abgleich.py /usr/local/bin/optolink-abgleich
 chmod 755 /usr/local/bin/optolink-abgleich
 chown root:root /usr/local/bin/optolink-abgleich
 /usr/local/bin/optolink-abgleich --self-test
+cs_repo_fetch tools/optolink-heizkurve.py /usr/local/bin/optolink-heizkurve
+chmod 755 /usr/local/bin/optolink-heizkurve
+chown root:root /usr/local/bin/optolink-heizkurve
+/usr/local/bin/optolink-heizkurve --self-test
 
 
 
@@ -188,6 +192,9 @@ chown root:root /etc/systemd/system/optolink-room-control.service
 cs_repo_fetch config/optolink-splitter/optolink-abgleich.service /etc/systemd/system/optolink-abgleich.service
 chmod 644 /etc/systemd/system/optolink-abgleich.service
 chown root:root /etc/systemd/system/optolink-abgleich.service
+cs_repo_fetch config/optolink-splitter/optolink-heizkurve.service /etc/systemd/system/optolink-heizkurve.service
+chmod 644 /etc/systemd/system/optolink-heizkurve.service
+chown root:root /etc/systemd/system/optolink-heizkurve.service
 
 cs_repo_fetch config/optolink-splitter/vcontrol-mapping.md /root/optolink-vcontrol-mapping.md
 
