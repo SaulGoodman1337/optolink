@@ -1,0 +1,415 @@
+{
+ "title": "Heizkurve",
+ "path": "heizkurve",
+ "icon": "mdi:chart-bell-curve-cumulative",
+ "type": "sections",
+ "max_columns": 4,
+ "sections": [
+  {
+   "type": "grid",
+   "column_span": 4,
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Heizkurven-Assistent",
+     "icon": "mdi:chart-bell-curve-cumulative",
+     "heading_style": "title"
+    },
+    {
+     "type": "custom:button-card",
+     "grid_options": {
+      "columns": "full",
+      "rows": "auto"
+     },
+     "show_icon": false,
+     "show_state": false,
+     "show_name": false,
+     "triggers_update": "all",
+     "tap_action": {
+      "action": "none"
+     },
+     "custom_fields": {
+      "c": "[[[ const v = id => { const s = states[id]?.state; return (s === undefined || ['unknown','unavailable','','None'].includes(s)) ? null : s; };\nconst f = (id, d=1, u='') => { const s = v(id); if (s === null) return '–'; const n = Number(s); return Number.isFinite(n) ? n.toLocaleString('de-DE', {minimumFractionDigits: d, maximumFractionDigits: d}) + u : s; };\nconst sg = (id, u) => { const s = v(id); if (s === null) return '–'; const n = Number(s); return (n > 0 ? '+' : '') + n.toLocaleString('de-DE', {maximumFractionDigits: 1}) + u; };\nconst open = id => `this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId:'${id}'},bubbles:true,composed:true}))`;\nconst S = 'sensor.heizkurve_';\nconst box = (col, title, items) => `<div class=\"b\" style=\"border-left:4px solid var(--${col}-color)\"><div class=\"t\">${title}</div><div class=\"m\">${items.map(([lab, val, id]) => `<div onclick=\"${open(id)}\">${lab}<b>${val}</b></div>`).join('')}</div></div>`;\nconst st = v(S + 'status') || '–', bg = v(S + 'begruendung') || '';\nconst ok = st === 'Kennlinie passt';\nreturn `<style>.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.b{border:1px solid var(--divider-color);border-radius:10px;padding:7px 9px}.t{font-size:12px;font-weight:700}.m{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 6px;margin-top:5px}.m div{font-size:9px;color:var(--secondary-text-color);cursor:pointer}.m b{display:block;font-size:15px;color:var(--primary-text-color)}.st{font-size:14px;font-weight:700;margin:2px 2px 2px}.bg{font-size:11px;color:var(--secondary-text-color);margin:0 2px 8px}</style>\n<div class=\"st\" onclick=\"${open(S + 'status')}\" style=\"cursor:pointer;color:var(--${ok ? 'success' : 'warning'}-color)\">${st}</div><div class=\"bg\">Konfidenz ${v(S + 'konfidenz') || '–'} · ${bg}</div>\n<div class=\"g\">${box('success', 'Empfehlung', [['Neigung', f(S + 'neigung_empfohlen'), S + 'neigung_empfohlen'], ['Niveau', sg(S + 'niveau_empfohlen', ' K'), S + 'niveau_empfohlen'], ['Nächste Tagphase', sg(S + 'niveau_tag', ' K'), S + 'niveau_tag']])}\n${box('warning', 'Eingestellt (D3/D4)', [['Neigung', f(S + 'neigung_aktuell'), S + 'neigung_aktuell'], ['Niveau', sg(S + 'niveau_aktuell', ' K'), S + 'niveau_aktuell'], ['Vorlauf min', f('number.vitodens_200_wb2a_heizkreis_m1_vorlauf_min_c5_einstellung', 0, '°'), 'number.vitodens_200_wb2a_heizkreis_m1_vorlauf_min_c5_einstellung']])}\n${box('info', 'Vorlauf jetzt', [['Kurve', f(S + 'vl_kurve_jetzt', 1, '°'), S + 'vl_kurve_jetzt'], ['Bedarf', f(S + 'vl_bedarf_jetzt', 1, '°'), S + 'vl_bedarf_jetzt'], ['Differenz', sg(S + 'abweichung_jetzt', ' K'), S + 'abweichung_jetzt']])}\n${box('purple', 'Nächste 24 h', [['Außen min', f(S + 'ta_min_24h', 1, '°'), S + 'ta_min_24h'], ['Außen max', f(S + 'ta_max_24h', 1, '°'), S + 'ta_max_24h'], ['Gas', f(S + 'gas_prognose_24h', 1, ' m³'), S + 'gas_prognose_24h']])}\n${box('error', 'Taktrisiko (Kurzbrände)', [['Jetzt', f(S + 'takt_risiko_jetzt', 0, ' %'), S + 'takt_risiko_jetzt'], ['Mit Empfehlung', f(S + 'takt_risiko_empfehlung', 0, ' %'), S + 'takt_risiko_empfehlung'], ['Starts/h dann', f(S + 'takt_starts_empfehlung', 1, ''), S + 'takt_starts_empfehlung']])}</div>`; ]]]"
+     },
+     "styles": {
+      "card": [
+       {
+        "border-radius": "12px"
+       },
+       {
+        "border": "1px solid var(--divider-color)"
+       },
+       {
+        "box-shadow": "none"
+       },
+       {
+        "background": "var(--ha-card-background, var(--card-background-color))"
+       },
+       {
+        "padding": "8px 10px"
+       }
+      ],
+      "grid": [
+       {
+        "grid-template-areas": "\"c\""
+       }
+      ],
+      "custom_fields": {
+       "c": [
+        {
+         "justify-self": "stretch"
+        },
+        {
+         "white-space": "normal"
+        },
+        {
+         "text-align": "left"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "column_span": 2,
+   "cards": [
+    {
+     "type": "custom:button-card",
+     "grid_options": {
+      "columns": "full",
+      "rows": "auto"
+     },
+     "show_icon": false,
+     "show_state": false,
+     "show_name": false,
+     "triggers_update": "all",
+     "tap_action": {
+      "action": "none"
+     },
+     "custom_fields": {
+      "c": "[[[ const s = states['sensor.heizkurve_kurve']; const T = s?.attributes?.tabelle; if (!T || !T.length) return 'Noch keine Kennliniendaten';\nconst P = s.attributes.punkte || [], A = s.attributes.aktuell || {}, E = s.attributes.empfohlen || {};\nconst W = 360, H = 210, L = 30, R = 8, TP = 8, B = 22;\nconst ys = []; T.forEach(r => ['aktuell', 'empfohlen', 'bedarf'].forEach(k => { if (r[k] != null) ys.push(r[k]); })); P.forEach(p => ys.push(p.vl));\nlet y0 = Math.floor(Math.min(...ys) / 5) * 5, y1 = Math.ceil(Math.max(...ys) / 5) * 5; if (y1 - y0 < 10) y1 = y0 + 10;\nconst x0 = T[0].ta, x1 = T[T.length - 1].ta;\nconst X = x => L + (x1 - x) / (x1 - x0) * (W - L - R), Y = y => TP + (y1 - y) / (y1 - y0) * (H - TP - B);\nconst line = (k, c, d) => { const p = T.filter(r => r[k] != null).map(r => X(r.ta).toFixed(1) + ',' + Y(r[k]).toFixed(1)).join(' '); return p ? `<polyline points=\"${p}\" fill=\"none\" stroke=\"${c}\" stroke-width=\"2.2\" stroke-linejoin=\"round\" ${d ? 'stroke-dasharray=\"5 4\"' : ''}/>` : ''; };\nlet g = ''; const tx = 'fill=\"var(--secondary-text-color)\" font-size=\"9\"';\nfor (let y = y0; y <= y1; y += 5) g += `<line x1=\"${L}\" x2=\"${W - R}\" y1=\"${Y(y)}\" y2=\"${Y(y)}\" stroke=\"var(--divider-color)\" stroke-width=\"0.6\"/><text x=\"${L - 4}\" y=\"${Y(y) + 3}\" text-anchor=\"end\" ${tx}>${y}°</text>`;\nfor (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) g += `<line y1=\"${TP}\" y2=\"${H - B}\" x1=\"${X(x)}\" x2=\"${X(x)}\" stroke=\"var(--divider-color)\" stroke-width=\"0.6\"/><text x=\"${X(x)}\" y=\"${H - B + 12}\" text-anchor=\"middle\" ${tx}>${x}°</text>`;\nconst dots = P.map(p => `<circle cx=\"${X(p.ta).toFixed(1)}\" cy=\"${Y(p.vl).toFixed(1)}\" r=\"${Math.min(5, 2 + p.h / 4).toFixed(1)}\" fill=\"var(--info-color)\" fill-opacity=\"0.45\"/>`).join('');\nconst n = x => x == null ? '–' : Number(x).toLocaleString('de-DE', {maximumFractionDigits: 1});\nconst sg = x => x == null ? '–' : (x > 0 ? '+' : '') + x;\nconst lg = (c, t, d) => `<span style=\"display:inline-flex;align-items:center;gap:4px\"><svg width=\"18\" height=\"6\"><line x1=\"0\" x2=\"18\" y1=\"3\" y2=\"3\" stroke=\"${c}\" stroke-width=\"2.5\" ${d ? 'stroke-dasharray=\"4 3\"' : ''}/></svg>${t}</span>`;\nreturn `<div style=\"font-size:12px;font-weight:700;margin-bottom:2px\">Kennlinie · Vorlaufsoll über Außentemperatur (Raumziel ${n(s.attributes.ziel)} °C)</div>\n<svg viewBox=\"0 0 ${W} ${H}\" style=\"width:100%;height:auto;display:block\">${g}${line('bedarf', 'var(--info-color)', true)}${line('aktuell', 'var(--warning-color)')}${line('empfohlen', 'var(--success-color)')}${dots}</svg>\n<div style=\"display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--secondary-text-color)\">${lg('var(--warning-color)', 'eingestellt ' + n(A.neigung) + ' / ' + sg(A.niveau))}${lg('var(--success-color)', 'Empfehlung ' + n(E.neigung) + ' / ' + sg(E.niveau))}${lg('var(--info-color)', 'Bedarf (gelernt)', true)}<span>● Bedarfspunkte (Tagphase)</span></div>`; ]]]"
+     },
+     "styles": {
+      "card": [
+       {
+        "border-radius": "12px"
+       },
+       {
+        "border": "1px solid var(--divider-color)"
+       },
+       {
+        "box-shadow": "none"
+       },
+       {
+        "background": "var(--ha-card-background, var(--card-background-color))"
+       },
+       {
+        "padding": "8px 10px"
+       }
+      ],
+      "grid": [
+       {
+        "grid-template-areas": "\"c\""
+       }
+      ],
+      "custom_fields": {
+       "c": [
+        {
+         "justify-self": "stretch"
+        },
+        {
+         "white-space": "normal"
+        },
+        {
+         "text-align": "left"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "column_span": 2,
+   "cards": [
+    {
+     "type": "custom:button-card",
+     "grid_options": {
+      "columns": "full",
+      "rows": "auto"
+     },
+     "show_icon": false,
+     "show_state": false,
+     "show_name": false,
+     "triggers_update": "all",
+     "tap_action": {
+      "action": "none"
+     },
+     "custom_fields": {
+      "c": "[[[ const s = states['sensor.heizkurve_prognose']; const R = s?.attributes?.stunden; if (!R || R.length < 2) return 'Noch keine Prognose';\nconst W = 360, H = 210, L = 30, RR = 30, TP = 8, B = 22;\nconst t0 = R[0].t, t1 = R[R.length - 1].t;\nconst vy = []; R.forEach(r => { vy.push(r.vl_kurve); if (r.vl_bedarf != null) vy.push(r.vl_bedarf); });\nlet y0 = Math.floor(Math.min(...vy) / 5) * 5, y1 = Math.ceil(Math.max(...vy) / 5) * 5; if (y1 - y0 < 10) y1 = y0 + 10;\nconst ta = R.map(r => r.ta); let a0 = Math.floor(Math.min(...ta) / 5) * 5, a1 = Math.ceil(Math.max(...ta) / 5) * 5; if (a1 - a0 < 10) a1 = a0 + 10;\nconst X = t => L + (t - t0) / (t1 - t0) * (W - L - RR), Y = y => TP + (y1 - y) / (y1 - y0) * (H - TP - B), YA = y => TP + (a1 - y) / (a1 - a0) * (H - TP - B);\nconst tx = 'fill=\"var(--secondary-text-color)\" font-size=\"9\"';\nlet g = '';\nlet i = 0; while (i < R.length) { if (!R[i].tag) { let j = i; while (j < R.length && !R[j].tag) j++; g += `<rect x=\"${X(R[i].t)}\" y=\"${TP}\" width=\"${Math.max(0, X(R[Math.min(j, R.length - 1)].t) - X(R[i].t))}\" height=\"${H - TP - B}\" fill=\"var(--secondary-text-color)\" fill-opacity=\"0.07\"/>`; i = j; } else i++; }\nfor (let y = y0; y <= y1; y += 5) g += `<line x1=\"${L}\" x2=\"${W - RR}\" y1=\"${Y(y)}\" y2=\"${Y(y)}\" stroke=\"var(--divider-color)\" stroke-width=\"0.6\"/><text x=\"${L - 4}\" y=\"${Y(y) + 3}\" text-anchor=\"end\" ${tx}>${y}°</text>`;\nfor (let a = a0; a <= a1; a += 5) g += `<text x=\"${W - RR + 4}\" y=\"${YA(a) + 3}\" ${tx}>${a}°</text>`;\nR.forEach(r => { const d = new Date(r.t * 1000); if (d.getHours() % 6 === 0) g += `<text x=\"${X(r.t)}\" y=\"${H - B + 12}\" text-anchor=\"middle\" ${tx}>${d.getHours() === 0 ? d.toLocaleDateString('de-DE', {weekday: 'short'}) : d.getHours() + 'h'}</text>`; });\nconst pl = (fy, k, c, d, w) => `<polyline points=\"${R.filter(r => r[k] != null).map(r => X(r.t).toFixed(1) + ',' + fy(r[k]).toFixed(1)).join(' ')}\" fill=\"none\" stroke=\"${c}\" stroke-width=\"${w || 2.2}\" stroke-linejoin=\"round\" ${d ? 'stroke-dasharray=\"5 4\"' : ''}/>`;\nconst lg = (c, t, d) => `<span style=\"display:inline-flex;align-items:center;gap:4px\"><svg width=\"18\" height=\"6\"><line x1=\"0\" x2=\"18\" y1=\"3\" y2=\"3\" stroke=\"${c}\" stroke-width=\"2.5\" ${d ? 'stroke-dasharray=\"4 3\"' : ''}/></svg>${t}</span>`;\nreturn `<div style=\"font-size:12px;font-weight:700;margin-bottom:2px\">Prognose 48 h · Vorlaufsoll (links) und Außentemperatur (rechts)</div>\n<svg viewBox=\"0 0 ${W} ${H}\" style=\"width:100%;height:auto;display:block\">${g}${pl(YA, 'ta', 'var(--secondary-text-color)', false, 1.4)}${pl(YA, 'ta_kessel', 'var(--secondary-text-color)', true, 1.2)}${pl(Y, 'vl_bedarf', 'var(--info-color)', true)}${pl(Y, 'vl_kurve', 'var(--warning-color)')}</svg>\n<div style=\"display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--secondary-text-color)\">${lg('var(--warning-color)', 'Vorlaufsoll nach Kennlinie')}${lg('var(--info-color)', 'Bedarf', true)}${lg('var(--secondary-text-color)', 'Außen (Prognose)')}${lg('var(--secondary-text-color)', 'Außen gedämpft (Kessel)', true)}<span>grau hinterlegt = Nacht</span></div>`; ]]]"
+     },
+     "styles": {
+      "card": [
+       {
+        "border-radius": "12px"
+       },
+       {
+        "border": "1px solid var(--divider-color)"
+       },
+       {
+        "box-shadow": "none"
+       },
+       {
+        "background": "var(--ha-card-background, var(--card-background-color))"
+       },
+       {
+        "padding": "8px 10px"
+       }
+      ],
+      "grid": [
+       {
+        "grid-template-areas": "\"c\""
+       }
+      ],
+      "custom_fields": {
+       "c": [
+        {
+         "justify-self": "stretch"
+        },
+        {
+         "white-space": "normal"
+        },
+        {
+         "text-align": "left"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Gelerntes Hausmodell",
+     "icon": "mdi:home-analytics",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_heizgrenze",
+     "vertical": false,
+     "name": "Heizgrenze"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_hauszeitkonstante",
+     "vertical": false,
+     "name": "Hauszeitkonstante"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_kessel_daempfung",
+     "vertical": false,
+     "name": "Kessel-Dämpfung"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_auskuehlung",
+     "vertical": false,
+     "name": "Auskühlung je K"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_ta_haus",
+     "vertical": false,
+     "name": "Außen (Hauswirkung)"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_prognosefehler",
+     "vertical": false,
+     "name": "Prognosefehler 0-6 h"
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Datenlage",
+     "icon": "mdi:database-check",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_konfidenz",
+     "vertical": false,
+     "name": "Konfidenz"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_punkte",
+     "vertical": false,
+     "name": "Bedarfsblöcke"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_ta_spanne",
+     "vertical": false,
+     "name": "Außen-Spanne"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_rmse",
+     "vertical": false,
+     "name": "Modellfehler"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_vl_prognose_24h",
+     "vertical": false,
+     "name": "Vorlaufsoll in 24 h"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_bedarf_prognose_24h",
+     "vertical": false,
+     "name": "Bedarf in 24 h"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_takt_risiko_tag",
+     "vertical": false,
+     "name": "Taktrisiko nächste Tagphase"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_takt_starts_jetzt",
+     "vertical": false,
+     "name": "Brennerstarts jetzt"
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Automatik",
+     "icon": "mdi:robot",
+     "heading_style": "title"
+    },
+    {
+     "type": "markdown",
+     "content": "**Gesperrt.** Der Assistent lernt nur und macht Vorschläge; Neigung (D3) und Niveau (D4) ändert er nie selbst. Die Sperre sitzt im Dienst (`auto.schreiben_erlaubt: false` in `/etc/optolink/heizkurve.json`), der Automatik-Schalter ist deshalb in HA nicht verfügbar. Kennlinie von Hand unten einstellen."
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_automatik_info",
+     "vertical": false,
+     "name": "Zustand"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_letzte_aktion",
+     "vertical": false,
+     "name": "Letzte Aktion"
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.heizkurve_schreibzugriffe",
+     "vertical": false,
+     "name": "Schreibzugriffe D3/D4"
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Kennlinie von Hand",
+     "icon": "mdi:tune-vertical",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "number.vitodens_200_wb2a_heizkreis_m1_heizkennlinie_neigung_d3_einstellung",
+     "vertical": false,
+     "name": "Neigung D3",
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "number.vitodens_200_wb2a_heizkreis_m1_heizkennlinie_niveau_d4_einstellung",
+     "vertical": false,
+     "name": "Niveau D4",
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "number.vitodens_200_wb2a_heizkreis_m1_vorlauf_min_c5_einstellung",
+     "vertical": false,
+     "name": "Vorlauf min C5"
+    },
+    {
+     "type": "tile",
+     "entity": "number.vitodens_200_wb2a_heizkreis_m1_vorlauf_max_c6_einstellung",
+     "vertical": false,
+     "name": "Vorlauf max C6"
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "column_span": 4,
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Verlauf",
+     "icon": "mdi:chart-line",
+     "heading_style": "title"
+    },
+    {
+     "type": "history-graph",
+     "title": "Kurve minus Bedarf / Niveau-Abweichung Tagphase (K)",
+     "hours_to_show": 168,
+     "entities": [
+      "sensor.heizkurve_abweichung_jetzt",
+      "sensor.heizkurve_niveau_tag_delta"
+     ]
+    },
+    {
+     "type": "history-graph",
+     "title": "Raum, Ziel und Vorlaufsoll",
+     "hours_to_show": 72,
+     "entities": [
+      "sensor.vitodens_200_wb2a_raumregelung_raumtemperatur",
+      "sensor.vitodens_200_wb2a_raumregelung_wirksamer_raumsollwert",
+      "sensor.vitodens_200_wb2a_heizkreis_m1_vorlaufsolltemperatur",
+      "sensor.heizkurve_vl_bedarf_jetzt"
+     ]
+    }
+   ]
+  }
+ ]
+}
