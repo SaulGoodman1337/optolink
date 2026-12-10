@@ -224,6 +224,11 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(status["state"], "keine_sensoren")
         self.assertEqual(status["effective_target_c"], 21)
 
+    def test_night_thresholds_shown_during_day(self):
+        status = make(nacht_ein=1.5, nacht_aus=0.5)[0].tick()
+        self.assertEqual(status["phase"], "normal")
+        self.assertEqual((status["nacht_ein_c"], status["nacht_aus_c"]), (19.5, 18.5))
+
     def test_day_target_change_moves_band(self):
         ctl, io, clock = make()
         io.mem[rc.ADDR_NORMAL_SETPOINT] = 23  # e.g. changed at the panel
