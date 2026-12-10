@@ -104,7 +104,12 @@ import json
 import threading
 import time
 
-VERSION = "1.9.0"
+try:  # 2.0.0: learning cycle detection; the guard works without it
+    import takt_model
+except Exception:  # pragma: no cover - missing/broken module only disables learning
+    takt_model = None
+
+VERSION = "2.0.0"
 
 RAM_E6_ADDR, RAM_E7_ADDR = 0x20A4, 0x20A5      # RAM copies of E6 (max) and E7 (min)
 # 1.6.0: read only these 2 bytes (was a 32-byte block from 0x20A0): the telegram is
@@ -141,9 +146,10 @@ READ_E6 = (0x01, 0x27E6, 1)      # heating-pump maximum (1.6.0); like 0x27E7 it 
 READ_KESSEL = (0x01, 0x0810, 2)  # boiler temperature, int16 LE / 10
 READ_SOLL = (0x01, 0x555A, 2)    # effective boiler setpoint, int16 LE / 10
 READ_ABGAS = (0x01, 0x0816, 2)   # flue-gas temperature (== 0x0808), int16 LE / 10
+READ_AUSSEN = (0x01, 0x0800, 2)  # outside temperature, int16 LE / 10 (2.0.0, learning context)
 READ_RAM = (0x03, RAM_E6_ADDR, 2)
 ALLOWED_READS = {READ_GFA, READ_WW, READ_VALVE, READ_FAULT, READ_E7, READ_E6, READ_KESSEL, READ_SOLL, READ_ABGAS,
-                 READ_RAM}
+                 READ_AUSSEN, READ_RAM}
 
 STATE_PERIOD_S = 1.0       # every state key once per second (round robin)
 SLOW_PERIOD_S = 10.0       # fault + coded E7, each once per period
@@ -160,6 +166,7 @@ STALE_S = 5.0              # state older than this -> no lowering
 RELOAD_TIMEOUT_S = 5.0     # 1.8.0: no visible firmware reload for this long while lowering ->
                            # suspect that the firmware took over the lowered value as coding
 RELOAD_PERIOD_MAX_S = 3.0  # firmware reload period 1.7-2.7 s (measured)
+TAKT_BLOCK_S = 60.0        # 2.0.0: guard not in control for longer -> the cycle is not learnt
 TICK_GAP_S = 1.0           # a longer gap between ticks (fan window, link loss) restarts the
                            # reload watchdog
 
@@ -219,6 +226,14 @@ class GuardLogic:
         self._prev_flame = None
         self._prev_burner = None
         self._temp_hist = []               # (t, kessel, soll) for the start lookback
+        # 2.0.0 learning cycle detection (takt_model.py)
+        self.takt = takt_model.TaktLerner() if takt_model is not None else None
+        self.aussen = None                 # outside temperature 0x0800
+        self.ventile = None                # mean radiator valve opening (HA, %)
+        self.soll_stabil = None            # setpoint outside the start sequence (context)
+        self._takt_start_ok = False        # current burn began as a clean heating start
+        self._takt_block_s = 0.0           # seconds the guard was not in control this cycle
+        self._takt_last_t = None
 
     def update(self, key, value, now):
         if key == "gfa":
@@ -233,21 +248,26 @@ class GuardLogic:
                 self._kessel_flame = None
             elif not self.flame and self._prev_flame:
                 self._learn_stop(now)
+                self._takt_flame_off(now)
                 self.flame_since = None
             self._prev_flame = self.flame
             if burner and self._prev_burner is False:
                 self._learn_start(now)
+                self._takt_burner_start(now)
             self._prev_burner = burner
             if burner:
                 self.burner_last_active = now
-        elif key in ("kessel", "soll", "abgas"):
+        elif key in ("kessel", "soll", "abgas", "aussen"):
             v = int.from_bytes(bytes(value[:2]), "little", signed=True) / 10.0
-            if not -20.0 <= v <= 110.0:
+            if not (-40.0 if key == "aussen" else -20.0) <= v <= 110.0:
                 return          # implausible: ignore, goes stale -> no pre-boost
             setattr(self, key, v)
-            if key == "abgas":
+            if key in ("abgas", "aussen"):
                 self.ts[key] = now
                 return
+            if key == "soll" and not self.sequence and v >= 20.0 and (
+                    not self.flame or (self.flame_since is not None and now - self.flame_since > 60.0)):
+                self.soll_stabil = v    # the firmware drops 0x555A (e.g. 16.5) during the start
             if key == "kessel" and self.flame:
                 # peak boiler temperature of this burn = switch-off point
                 if self._kessel_flame is None or v >= self._kessel_flame[1]:
@@ -257,8 +277,12 @@ class GuardLogic:
                 self._temp_hist.append((now, self.kessel, self.soll))
         elif key == "ww":
             self.ww = value[0]
+            if self.ww and self.takt is not None:
+                self.takt.verwerfen()           # DHW inside a cycle: not a heating cycle
         elif key == "valve":
             self.valve = value[0]
+            if self.valve != 1 and self.takt is not None:
+                self.takt.verwerfen()
         elif key == "fault":
             self.fault = value[0]
         elif key == "e7":
@@ -299,6 +323,78 @@ class GuardLogic:
         self.aus_werte = (self.aus_werte + [k])[-10:]
         self.aus_temp = k if self.aus_temp is None else round(
             (1 - AUS_ALPHA) * self.aus_temp + AUS_ALPHA * k, 2)
+
+    # ---- 2.0.0 learning cycle detection ------------------------------------
+    def takt_kontext(self, now):
+        ventile = self.ventile
+        if ventile is not None and now - self.ts.get("ventile", -1e9) > takt_model.CTX_STALE_S:
+            ventile = None
+        return {"soll": self.soll_stabil, "ventile": ventile, "aussen": self.aussen,
+                "nachlauf_min": (self.nachlauf_s / 60.0 if self.nachlauf_aktiv else 0.0)}
+
+    def _takt_heizbetrieb(self):
+        return not self.ww and self.valve == 1
+
+    def _takt_burner_start(self, now):
+        if self.takt is None:
+            return
+        self._takt_start_ok = self._takt_heizbetrieb()
+        if self._takt_start_ok:
+            self.takt.heiz_start(now)
+        else:
+            self.takt.verwerfen()
+
+    def _takt_flame_off(self, now):
+        if self.takt is None:
+            return
+        clean = (self._takt_start_ok and self._takt_heizbetrieb() and self.flame_since is not None
+                 and self._takt_block_s <= TAKT_BLOCK_S)
+        if not clean:
+            self.takt.verwerfen()
+        else:
+            self.takt.heiz_aus(now, now - self.flame_since, self.takt_kontext(now),
+                               self.low, self.vorboost_aktiv)
+        self._takt_start_ok = False
+        self._takt_block_s = 0.0
+
+    def takt_tick(self, now, state):
+        """Count the seconds the guard is not in control (off, blocked, error)."""
+        if self.takt is None:
+            return
+        if self._takt_last_t is not None and state in (AUS, GESPERRT, FEHLER):
+            self._takt_block_s += max(0.0, min(5.0, now - self._takt_last_t))
+            if self._takt_block_s > TAKT_BLOCK_S:
+                self.takt.verwerfen()
+        self._takt_last_t = now
+
+    def _lerner_aktiv(self):
+        return self.takt is not None and self.takt.aktiv and self.takt.aktion is not None
+
+    def pause_stufe(self):
+        """Pump level for the burner pause: the learnt action or the fixed `low`."""
+        if self._lerner_aktiv():
+            return max(LOW_MIN, min(HIGH, int(self.takt.aktion[0])))
+        return self.low
+
+    def takt_status(self, now):
+        tk = self.takt
+        st = tk.erkennung.zustand(now)
+        emp = tk.empfehlung()
+        st.update({
+            "regler_aktiv": tk.aktiv, "gelernt": tk.gelernt, "verworfen": tk.verworfen,
+            "aktion_stufe": tk.aktion[0] if tk.aktion else None,
+            "aktion_vorboost": tk.aktion[1] if tk.aktion else None,
+            "empfehlung_stufe": emp["stufe"] if emp else None,
+            "empfehlung_vorboost": emp["vorboost"] if emp else None,
+            "prognose_starts_h": emp["starts_h"] if emp else None,
+            "taktrisiko": round(100 * emp["p_kurz"]) if emp else None,
+            "kontext": tk.ctx, "letzter_zyklus": tk.letzter,
+            "tabelle": [{k: p[k] for k in ("stufe", "vorboost", "starts_h", "p_kurz", "unsicherheit")}
+                        for p in tk.tabelle],
+            "risiko_soll": tk.risiko_soll(), "stufe_min": tk.stufe_min, "stufe_max": tk.stufe_max,
+            "schwelle_starts": tk.erkennung.takt_starts, "version": VERSION,
+            "timestamp": int(time.time())})
+        return st
 
     def spreizung(self, now):
         """Boiler - flue gas (K), or None when unknown/stale."""
@@ -360,7 +456,8 @@ class GuardLogic:
 
     def vorboost(self, now):
         """True when the boiler is within `vorboost_k` of the learned start threshold."""
-        if not self.vorboost_aktiv or self.vorboost_k <= 0 or not self.temps_fresh(now):
+        aktiv = self.takt.aktion[1] if self._lerner_aktiv() else self.vorboost_aktiv
+        if not aktiv or self.vorboost_k <= 0 or not self.temps_fresh(now):
             self.vorboost_active = False
             return False
         below = self.soll - self.kessel            # grows while the boiler cools down
@@ -417,9 +514,72 @@ class GuardLogic:
             return BOOST, "Nachlauf"
         if self.vorboost(now):
             return BOOST, "Vorboost"
+        if self._lerner_aktiv():
+            stufe = self.pause_stufe()
+            if stufe >= HIGH:
+                return BOOST, "Lernstufe 100"
+            return ABGESENKT, f"Lernstufe {stufe} %"
         if self.low >= HIGH:
             return BOOST, "Normalwert 100"
         return ABGESENKT, "Normalbetrieb"
+
+
+def _parse_bool(payload):
+    return payload.upper() in ("ON", "1", "TRUE", "EIN")
+
+
+class Param:
+    """One configurable value: MQTT ``<name>/set`` -> attribute -> retained ``<name>/state``.
+
+    kind: bool | int | float1 (0.1 resolution) | minutes (stored as seconds) | seconds
+    (stored as float seconds, shown as int). `attr` may be dotted ("takt.aktiv").
+    """
+
+    def __init__(self, name, attr, kind, lo=None, hi=None):
+        self.name, self.attr, self.kind, self.lo, self.hi = name, attr, kind, lo, hi
+
+    def parse(self, payload):
+        """-> (stored value, state text) or None when invalid/out of range."""
+        if self.kind == "bool":
+            v = _parse_bool(payload)
+            return v, ("ON" if v else "OFF")
+        if self.kind in ("int", "seconds"):
+            v = int(float(payload))
+        elif self.kind == "float1":
+            v = round(float(payload), 1)
+        else:                                        # minutes
+            v = float(payload)
+        if not self.lo <= v <= self.hi:
+            return None
+        if self.kind == "seconds":
+            return float(v), str(v)
+        if self.kind == "minutes":
+            return v * 60.0, str(int(v) if v == int(v) else v)
+        return v, str(v)
+
+
+PARAMS = {p.name: p for p in (
+    Param("enabled", "enabled", "bool"),
+    Param("low", "low", "int", LOW_MIN, LOW_MAX),
+    Param("nachlauf_aktiv", "nachlauf_aktiv", "bool"),
+    Param("nachlauf", "nachlauf_s", "minutes", 0, NACHLAUF_MAX_MIN),
+    Param("vorboost_aktiv", "vorboost_aktiv", "bool"),
+    Param("vorboost", "vorboost_k", "float1", 0, VORBOOST_MAX_K),
+    Param("kurve_aktiv", "kurve_aktiv", "bool"),
+    Param("kurve_min", "kurve_min", "int", LOW_MIN, LOW_MAX),
+    Param("kurve_voll_k", "kurve_voll_k", "float1", 0, 15),
+    Param("kurve_start_s", "kurve_start_s", "seconds", 0, 300),
+    Param("spreizung_aktiv", "spreizung_aktiv", "bool"),
+    Param("spreizung_soll", "spreizung_soll", "float1", 1, 20),
+    Param("e6_aktiv", "e6_aktiv", "bool"),
+    Param("heilung_aktiv", "heilung_aktiv", "bool"),
+    # 2.0.0: learning cycle detection / controller (takt_model.py)
+    Param("takt_aktiv", "takt.aktiv", "bool"),
+    Param("takt_min", "takt.stufe_min", "int", LOW_MIN, LOW_MAX),
+    Param("takt_max", "takt.stufe_max", "int", LOW_MIN, LOW_MAX),
+    Param("takt_schwelle", "takt.erkennung.takt_starts", "int", 2, 12),
+)}
+TAKT_PARAMS = ("takt_aktiv", "takt_min", "takt_max", "takt_schwelle")
 
 
 class PumpGuard:
@@ -435,13 +595,8 @@ class PumpGuard:
         self.logic = GuardLogic()
         self.base = str(getattr(settings, "mqtt_topic", "openv")).rstrip("/") + "/pump_guard"
         self.active = not getattr(settings, "vs1protocol", True)
-        self.next_state = 0.0
-        self.next_slow = 0.0
-        self.next_ram = 0.0
-        self.rr_state = 0
-        self.rr_slow = 0
-        self.next_temp = 0.0
-        self.rr_temp = 0
+        self.next_state = self.next_slow = self.next_ram = self.next_temp = 0.0
+        self.rr_state = self.rr_slow = self.rr_temp = 0
         self.ram = None
         self.ram_e6 = None
         self.last_low_written = None
@@ -460,6 +615,9 @@ class PumpGuard:
         self._target = None
         self.last_pub = 0.0
         self.last_state = None
+        self.last_takt_pub = 0.0
+        self.last_takt_save = 0.0
+        self.takt_loaded = False       # retained model restored (or nothing to restore)
         self.lock = threading.Lock()
         self.client = None
         if mqtt_factory is None and getattr(settings, "mqtt_broker", None):
@@ -469,7 +627,8 @@ class PumpGuard:
                 self._mqtt(mqtt_factory)
             except Exception as exc:  # never break the splitter
                 self.log.warning(f"pump_guard: MQTT setup failed: {exc}")
-        self.log.info(f"pump_guard {VERSION}: {'aktiv (P300)' if self.active else 'inaktiv (VS1)'}")
+        self.log.info(f"pump_guard {VERSION}: {'aktiv (P300)' if self.active else 'inaktiv (VS1)'}"
+                      f"{'' if self.logic.takt is not None else ', Takt-Lernen nicht verfügbar'}")
 
     # ---- MQTT -----------------------------------------------------------
     def _paho_client(self):
@@ -508,23 +667,37 @@ class PumpGuard:
         if getattr(c, "on_connect", None) is None:
             self._on_connect(c, None, None, 0)
 
+    def _params(self):
+        return [n for n in PARAMS if self.logic.takt is not None or n not in TAKT_PARAMS]
+
     def _on_connect(self, client, userdata, flags, rc, properties=None):
-        topics = ["enabled", "low", "nachlauf", "nachlauf_aktiv", "vorboost", "vorboost_aktiv",
-                  "kurve_aktiv", "kurve_min", "kurve_voll_k", "kurve_start_s",
-                  "spreizung_aktiv", "spreizung_soll", "e6_aktiv", "heilung_aktiv"]
-        client.subscribe([(f"{self.base}/{t}/set", 0) for t in topics]
-                         + [(f"{self.base}/{t}/state", 0) for t in topics]
-                         + [(f"{self.base}/extern/set", 0)])
+        topics = self._params()
+        subs = ([(f"{self.base}/{t}/set", 0) for t in topics]
+                + [(f"{self.base}/{t}/state", 0) for t in topics]
+                + [(f"{self.base}/extern/set", 0)])
+        if self.logic.takt is not None:
+            subs += [(f"{self.base}/ventile/set", 0), (f"{self.base}/takt_modell", 0)]
+        client.subscribe(subs)
         client.publish(f"{self.base}/protocol", "P300" if self.active else "VS1", retain=True)
         self.last_state = None  # republish status after (re)connect
         if not self.active:
             self._publish_status(AUS, "nur im P300-Betrieb", force=True)
 
+    def _set_attr(self, dotted, value):
+        obj = self.logic
+        *path, last = dotted.split(".")
+        for p in path:
+            obj = getattr(obj, p)
+        setattr(obj, last, value)
+
     def _on_message(self, client, userdata, msg):
         try:
-            topic = msg.topic[len(self.base) + 1:]
-            name, kind = topic.split("/", 1)
             payload = msg.payload.decode(errors="replace").strip()
+            topic = msg.topic[len(self.base) + 1:]
+            if topic == "takt_modell":
+                self._load_takt(payload)
+                return
+            name, kind = topic.split("/", 1)
             if kind == "state" and not msg.retain:
                 return  # our own echo; only retained state restores config
             if kind not in ("set", "state"):
@@ -533,65 +706,54 @@ class PumpGuard:
                 if kind == "set" and not msg.retain:
                     self.request_extern(payload)
                 return
+            if name == "ventile":
+                if kind == "set":
+                    self.set_ventile(payload)
+                return
+            param = PARAMS.get(name)
+            if param is None or (name in TAKT_PARAMS and self.logic.takt is None):
+                return
+            parsed = param.parse(payload)
+            if parsed is None:
+                return
+            value, out = parsed
             with self.lock:
-                if name == "enabled":
-                    val = payload.upper() in ("ON", "1", "TRUE", "EIN")
-                    if val and not self.logic.enabled:
-                        self.logic.error = None  # switching on acknowledges an error
-                    self.logic.enabled = val
-                    out = "ON" if val else "OFF"
-                elif name == "low":
-                    v = int(float(payload))
-                    if not LOW_MIN <= v <= LOW_MAX:
-                        return
-                    self.logic.low = v
-                    out = str(v)
-                elif name == "kurve_min":
-                    v = int(float(payload))
-                    if not LOW_MIN <= v <= LOW_MAX:
-                        return
-                    self.logic.kurve_min = v
-                    out = str(v)
-                elif name == "kurve_voll_k":
-                    v = round(float(payload), 1)
-                    if not 0 <= v <= 15:
-                        return
-                    self.logic.kurve_voll_k = v
-                    out = str(v)
-                elif name == "kurve_start_s":
-                    v = int(float(payload))
-                    if not 0 <= v <= 300:
-                        return
-                    self.logic.kurve_start_s = float(v)
-                    out = str(v)
-                elif name == "spreizung_soll":
-                    v = round(float(payload), 1)
-                    if not 1 <= v <= 20:
-                        return
-                    self.logic.spreizung_soll = v
-                    out = str(v)
-                elif name in ("nachlauf_aktiv", "vorboost_aktiv", "kurve_aktiv", "spreizung_aktiv", "e6_aktiv", "heilung_aktiv"):
-                    val = payload.upper() in ("ON", "1", "TRUE", "EIN")
-                    setattr(self.logic, name, val)
-                    out = "ON" if val else "OFF"
-                elif name == "vorboost":
-                    v = round(float(payload), 1)
-                    if not 0 <= v <= VORBOOST_MAX_K:
-                        return
-                    self.logic.vorboost_k = v
-                    out = str(v)
-                elif name == "nachlauf":
-                    v = float(payload)
-                    if not 0 <= v <= NACHLAUF_MAX_MIN:
-                        return
-                    self.logic.nachlauf_s = v * 60.0
-                    out = str(int(v) if v == int(v) else v)
-                else:
-                    return
+                if name == "enabled" and value and not self.logic.enabled:
+                    self.logic.error = None  # switching on acknowledges an error
+                self._set_attr(param.attr, value)
             if kind == "set":
                 client.publish(f"{self.base}/{name}/state", out, retain=True)
         except Exception as exc:
             self.log.warning(f"pump_guard: bad message {msg.topic}: {exc}")
+
+    def set_ventile(self, payload, now=None):
+        """Mean opening of the radiator valves (HA automation, %); empty/unknown clears it."""
+        now = time.monotonic() if now is None else now
+        try:
+            v = float(payload)
+        except ValueError:
+            v = None
+        with self.lock:
+            if v is None or not 0.0 <= v <= 100.0:
+                self.logic.ventile = None
+            else:
+                self.logic.ventile = round(v, 1)
+                self.logic.ts["ventile"] = now
+
+    def _load_takt(self, payload):
+        """Restore the learnt model from the retained topic (once, before learning starts)."""
+        if self.logic.takt is None or self.takt_loaded or not payload:
+            self.takt_loaded = True
+            return
+        try:
+            data = json.loads(payload)
+            with self.lock:
+                if self.logic.takt.gelernt == 0:
+                    self.logic.takt.load(data)
+                    self.log.info(f"pump_guard: Taktmodell geladen ({self.logic.takt.gelernt} Zyklen)")
+        except Exception as exc:
+            self.log.warning(f"pump_guard: Taktmodell nicht geladen: {exc}")
+        self.takt_loaded = True
 
     def request_extern(self, payload, now=None):
         """External boost request ``<seconds>[;<reason>]``; 0 ends it."""
@@ -641,6 +803,33 @@ class PumpGuard:
         self.log.warning(f"pump_guard: {reason} seit {now - self.block_since[1]:.0f} s -> "
                          f"Codierung zurückgesetzt ({cmd})")
 
+    def _status(self, state, reason, now):
+        lg = self.logic
+        return {"state": state, "reason": reason, "ram_e7": self.ram, "ram_e6": self.ram_e6,
+                "e6_aktiv": lg.e6_aktiv, "low": lg.low, "pause_stufe": lg.pause_stufe(),
+                "nachlauf_min": round(lg.nachlauf_s / 60.0, 1),
+                "enabled": lg.enabled, "repairs": self.repairs, "writes": self.writes,
+                "flame": lg.flame, "sequence": lg.sequence, "lockout": lg.lockout,
+                "ww": lg.ww, "valve": lg.valve, "e7": lg.e7, "e6": lg.e6, "fault": lg.fault,
+                "vorboost_k": lg.vorboost_k, "vorboost": lg.vorboost_active,
+                "vorboost_aktiv": lg.vorboost_aktiv, "nachlauf_aktiv": lg.nachlauf_aktiv,
+                "kurve_aktiv": lg.kurve_aktiv, "kurve_min": lg.kurve_min,
+                "spreizung_aktiv": lg.spreizung_aktiv, "spreizung_soll": lg.spreizung_soll,
+                "abgas": lg.abgas, "spreizung": lg.spreizung(now),
+                "kurve_voll_k": lg.kurve_voll_k, "kurve_start_s": lg.kurve_start_s,
+                "kurve_wert": lg.kurve_wert, "aus_temp": lg.aus_temp, "aus_werte": lg.aus_werte,
+                "kessel": lg.kessel, "soll": lg.soll, "aussen": lg.aussen,
+                "unter_soll": (round(lg.soll - lg.kessel, 1)
+                               if lg.kessel is not None and lg.soll is not None else None),
+                "start_schwelle": lg.start_margin, "start_werte": lg.start_margins,
+                "starts": lg.starts,
+                "heilung_aktiv": lg.heilung_aktiv, "heilungen": self.heal_count,
+                "heilung_letzte": self.heal_last,
+                "extern_s": (round(lg.extern_until - now) if lg.extern_until is not None
+                             and now < lg.extern_until else 0),
+                "protocol": "P300" if self.active else "VS1", "version": VERSION,
+                "timestamp": int(time.time())}
+
     def _publish_status(self, state, reason, now=None, force=False):
         now = time.monotonic() if now is None else now
         changed = (state, reason) != self.last_state
@@ -652,36 +841,32 @@ class PumpGuard:
         self.last_pub = now
         if self.client is None:
             return
-        lg = self.logic
-        status = {"state": state, "reason": reason, "ram_e7": self.ram, "ram_e6": self.ram_e6,
-                  "e6_aktiv": lg.e6_aktiv, "low": lg.low,
-                  "nachlauf_min": round(lg.nachlauf_s / 60.0, 1),
-                  "enabled": lg.enabled, "repairs": self.repairs, "writes": self.writes,
-                  "flame": lg.flame, "sequence": lg.sequence, "lockout": lg.lockout,
-                  "ww": lg.ww, "valve": lg.valve, "e7": lg.e7, "e6": lg.e6, "fault": lg.fault,
-                  "vorboost_k": lg.vorboost_k, "vorboost": lg.vorboost_active,
-                  "vorboost_aktiv": lg.vorboost_aktiv, "nachlauf_aktiv": lg.nachlauf_aktiv,
-                  "kurve_aktiv": lg.kurve_aktiv, "kurve_min": lg.kurve_min,
-                  "spreizung_aktiv": lg.spreizung_aktiv, "spreizung_soll": lg.spreizung_soll,
-                  "abgas": lg.abgas, "spreizung": lg.spreizung(now),
-                  "kurve_voll_k": lg.kurve_voll_k, "kurve_start_s": lg.kurve_start_s,
-                  "kurve_wert": lg.kurve_wert, "aus_temp": lg.aus_temp, "aus_werte": lg.aus_werte,
-                  "kessel": lg.kessel, "soll": lg.soll,
-                  "unter_soll": (round(lg.soll - lg.kessel, 1)
-                                 if lg.kessel is not None and lg.soll is not None else None),
-                  "start_schwelle": lg.start_margin, "start_werte": lg.start_margins,
-                  "starts": lg.starts,
-                  "heilung_aktiv": lg.heilung_aktiv, "heilungen": self.heal_count,
-                  "heilung_letzte": self.heal_last,
-                  "extern_s": (round(lg.extern_until - now) if lg.extern_until is not None
-                               and now < lg.extern_until else 0),
-                  "protocol": "P300" if self.active else "VS1", "version": VERSION,
-                  "timestamp": int(time.time())}
         try:
-            self.client.publish(f"{self.base}/status", json.dumps(status), retain=True)
+            self.client.publish(f"{self.base}/status", json.dumps(self._status(state, reason, now)),
+                                retain=True)
             self.client.publish(f"{self.base}/zustand", state, retain=True)
         except Exception:
             pass
+
+    def _publish_takt(self, now):
+        """Cycle detection/model status (every 30 s) and the learnt model (after learning)."""
+        tk = self.logic.takt
+        if tk is None or self.client is None:
+            return
+        try:
+            if now - self.last_takt_pub >= 30.0:
+                self.last_takt_pub = now
+                with self.lock:
+                    status = self.logic.takt_status(now)
+                self.client.publish(f"{self.base}/takt", json.dumps(status), retain=True)
+            if tk.dirty and now - self.last_takt_save >= 60.0:
+                self.last_takt_save = now
+                with self.lock:
+                    tk.dirty = False
+                    data = json.dumps(tk.to_dict(), separators=(",", ":"))
+                self.client.publish(f"{self.base}/takt_modell", data, retain=True)
+        except Exception as exc:
+            self.log.warning(f"pump_guard: Takt-Status nicht gesendet: {exc}")
 
     # ---- serial ---------------------------------------------------------
     def _read(self, spec):
@@ -708,7 +893,16 @@ class PumpGuard:
         return rc
 
     def tick(self, now=None):
-        """Do at most one telegram. Returns retcode or None if nothing was sent."""
+        """Do at most one telegram. Returns retcode or None if nothing was sent.
+
+        Order of the phases (the first one that sends a telegram ends the tick):
+          release   leaving a lowered state: write 100 once (faster boost)
+          verify    after a reload stall: prove by RAM reads that the codings are 100
+          ram       while lowering: read the RAM copies and repair a firmware reload
+          slow      fault / coded E7 / coded E6 / outside temperature
+          temp      boiler temperature, setpoint, flue gas
+          state     GFA (flame/sequence), DHW, valve
+        """
         if not self.active:
             return None
         now = time.monotonic() if now is None else now
@@ -719,150 +913,186 @@ class PumpGuard:
                     if self.logic.burner_last_active is None:
                         self.logic.burner_last_active = now
                 state, reason = self.logic.decide(now)
-                low = self.logic.kurve_wert if state == KENNLINIE else self.logic.low
+                self.logic.takt_tick(now, state)
+                low = self.logic.kurve_wert if state == KENNLINIE else self.logic.pause_stufe()
                 self._target = low
                 # E6 is only lowered once its coded 100 is proven
                 e6_aktiv = self.logic.e6_aktiv and self.logic.e6 == HIGH
             self._heal(state, reason, now)
             self._publish_status(state, reason, now)
+            self._publish_takt(now)
             lowering = state in LOWERING
-            gap = self.last_tick_t is not None and now - self.last_tick_t > TICK_GAP_S
-            self.last_tick_t = now
-            if not lowering:
-                self.reload_seen_t = None
-            elif self.reload_seen_t is None or gap:
-                self.reload_seen_t = now        # (re)start the reload watchdog
-            elif now - self.reload_seen_t > RELOAD_TIMEOUT_S:
-                # reloads are visible while the RAM copy differs from the coded value. If none
-                # is seen any more, the coded value may have taken over our lowered value
-                # (27.11.2026, twice): fall back to 100 % and verify by RAM reads.
-                with self.lock:
-                    self.logic.stall_t = now
-                self.log.warning("pump_guard: keine Firmware-Reload-Rückladung sichtbar, "
-                                 "100 % und Prüfung der Codierung")
+            if self._reload_watchdog(lowering, now):
                 return None
-            # 1) leaving ABGESENKT: write 100 once right away (faster boost)
-            if not lowering and (self.ram not in (None, HIGH) or self.ram_e6 not in (None, HIGH)):
-                both = self.ram_e6 not in (None, HIGH)
-                rc = self._write_ram(HIGH, HIGH if both else None)
-                if rc == 0x01:
-                    self.ram = HIGH
-                    self.write100_t = now
-                    if both:
-                        self.ram_e6 = HIGH
-                else:
-                    self.ram = None     # unknown; the firmware reload restores 100 anyway
-                    self.ram_e6 = None
-                return rc
-            # 1b) after a reload stall: verify with RAM reads that the coded values are 100 again
-            if not lowering and self.logic.stall_t is not None and now >= self.next_stall_read:
-                self.next_stall_read = now + 0.5
-                rc, data = self._read(READ_RAM)
-                if data is None:
+            if not lowering:
+                for phase in (self._phase_release, self._phase_verify):
+                    rc = phase(now)
+                    if rc is not _IDLE:
+                        return rc
+            elif now >= self.next_ram:
+                return self._phase_ram(now, low, e6_aktiv)
+            for phase in (self._phase_slow, self._phase_temp, self._phase_state):
+                rc = phase(now, lowering)
+                if rc is not _IDLE:
                     return rc
-                ram, ram6 = data[RAM_E7_OFFSET], data[RAM_E6_OFFSET]
-                self.ram, self.ram_e6 = ram, ram6
-                if ram == HIGH and ram6 == HIGH:
-                    if self.write100_t is None:
-                        self.write100_t = now       # RAM is 100: time one full reload period
-                    elif now - self.write100_t >= RELOAD_PERIOD_MAX_S:
-                        with self.lock:
-                            self.logic.update("e7", bytes([HIGH]), now)
-                            self.logic.update("e6", bytes([HIGH]), now)
-                            self.logic.stall_t = None
-                        self.write100_t = None
-                    return rc
-                if self.write100_t is None or now - self.write100_t < 1.0:
-                    rc = self._write_ram(HIGH, HIGH)      # our 100 did not land (yet)
-                    self.write100_t = now
-                    return rc
-                # a reload brought a different value although we wrote 100: coded value drifted
-                with self.lock:
-                    self.logic.update("e7", bytes([ram]), now)
-                    self.logic.update("e6", bytes([ram6]), now)
-                self.next_stall_read = now + 1.0
-                return rc
-            # 2) RAM supervision while lowering: read, and repair in the same tick
-            #    (read + write back-to-back, exactly like the Phase-0 probe)
-            if lowering and now >= self.next_ram:
-                self.next_ram = now + RAM_PERIOD_S
-                rc, data = self._read(READ_RAM)
-                if data is None:
-                    return rc
-                ram = data[RAM_E7_OFFSET]
-                ram6 = data[RAM_E6_OFFSET]
-                prev, self.ram = self.ram, ram
-                self.ram_e6 = ram6
-                want6 = low if e6_aktiv else HIGH
-                if ram == low and ram6 == want6:
-                    if now - self.last_repair_t > RAM_OVERDUE_S:
-                        self.next_ram = now + RAM_OK_PERIOD_S
-                    return rc
-                # E6 is only touched with the option on, or to undo a leftover lowered E6
-                ok7 = ram in (HIGH, low, self.last_low_written)
-                ok6 = ram6 in (HIGH, low, self.last_e6_written)
-                if ok7 and ok6 and ram != HIGH:
-                    # 1.8.0: the RAM still holds a lowered value from before (target changed,
-                    # E6 option toggled). Do NOT write now: 27.11.2026 both coding takeovers
-                    # followed a value-change write that landed just before a firmware reload.
-                    # Wait for the next visible reload and write right after it.
-                    return rc
-                if ok7 and ok6:
-                    if ram == HIGH:
-                        self.reload_seen_t = now
-                        # the firmware reload restored 100: proof that E7 is coded 100;
-                        # E6 is reloaded in the same moment, so ram6 is the coded E6
-                        with self.lock:
-                            self.logic.update("e7", bytes([HIGH]), now)
-                            if prev not in (None, HIGH) and self.last_e6_written is not None:
-                                self.logic.update("e6", bytes([ram6]), now)
-                        if ram6 != HIGH and prev not in (None, HIGH) and self.last_e6_written is not None:
-                            return rc       # E6 drifted: decide() blocks on the next tick
-                        if prev not in (None, HIGH):
-                            self.repairs += 1
-                    pair = e6_aktiv or ram6 != HIGH
-                    rc = self._write_ram(low, want6 if pair else None)
-                    if rc == 0x01:
-                        self.ram, self.last_low_written = low, low
-                        if pair:
-                            self.ram_e6 = want6
-                            if want6 != HIGH:
-                                self.last_e6_written = want6
-                        self.next_ram = now + RAM_QUIET_S
-                        self.last_repair_t = now
-                    return rc
-                self.logic.error = f"unerwarteter RAM-Wert {ram}/{ram6}"
-                return rc
-            # 3) slow reads
-            if now >= self.next_slow:
-                self.next_slow = now + SLOW_PERIOD_S / 2
-                # 0x27E7 mirrors the RAM copy: while lowering it would read `low`,
-                # so the coded value is then proven by the reload to 100 instead.
-                use_e7 = self.rr_slow % 4 == 1 and not lowering and self.ram in (None, HIGH)
-                use_e6 = self.rr_slow % 4 == 3 and self.ram_e6 in (None, HIGH)
-                spec, key = ((READ_E7, "e7") if use_e7 else (READ_E6, "e6") if use_e6
-                             else (READ_FAULT, "fault"))
-                self.rr_slow += 1
-                return self._read_update(spec, key, now)
-            # 4) boiler temperature / setpoint (pre-boost + learning the start threshold)
-            if now >= self.next_temp:
-                self.next_temp = now + TEMP_PERIOD_S / 3
-                spec, key = ((READ_KESSEL, "kessel"), (READ_SOLL, "soll"),
-                             (READ_ABGAS, "abgas"))[self.rr_temp % 3]
-                self.rr_temp += 1
-                return self._read_update(spec, key, now)
-            # 5) fast state reads (round robin)
-            if now >= self.next_state:
-                self.next_state = now + STATE_PERIOD_S / 3
-                spec, key = ((READ_GFA, "gfa"), (READ_WW, "ww"), (READ_VALVE, "valve"))[self.rr_state % 3]
-                self.rr_state += 1
-                return self._read_update(spec, key, now)
             return None
         except Exception as exc:
             with self.lock:
                 self.logic.error = f"Ausnahme: {exc}"
             self.log.warning(f"pump_guard: {exc}")
             return None
+
+    def _reload_watchdog(self, lowering, now):
+        """1.8.0: True when the firmware reload stayed away too long (tick ends, 100 %)."""
+        gap = self.last_tick_t is not None and now - self.last_tick_t > TICK_GAP_S
+        self.last_tick_t = now
+        if not lowering:
+            self.reload_seen_t = None
+        elif self.reload_seen_t is None or gap:
+            self.reload_seen_t = now        # (re)start the reload watchdog
+        elif now - self.reload_seen_t > RELOAD_TIMEOUT_S:
+            # reloads are visible while the RAM copy differs from the coded value. If none
+            # is seen any more, the coded value may have taken over our lowered value
+            # (27.11.2026, twice): fall back to 100 % and verify by RAM reads.
+            with self.lock:
+                self.logic.stall_t = now
+            self.log.warning("pump_guard: keine Firmware-Reload-Rückladung sichtbar, "
+                             "100 % und Prüfung der Codierung")
+            return True
+        return False
+
+    def _phase_release(self, now):
+        """Leaving ABGESENKT/KENNLINIE: write 100 once right away (faster boost)."""
+        if self.ram in (None, HIGH) and self.ram_e6 in (None, HIGH):
+            return _IDLE
+        both = self.ram_e6 not in (None, HIGH)
+        rc = self._write_ram(HIGH, HIGH if both else None)
+        if rc == 0x01:
+            self.ram = HIGH
+            self.write100_t = now
+            if both:
+                self.ram_e6 = HIGH
+        else:
+            self.ram = None     # unknown; the firmware reload restores 100 anyway
+            self.ram_e6 = None
+        return rc
+
+    def _phase_verify(self, now):
+        """After a reload stall: verify with RAM reads that the coded values are 100 again."""
+        if self.logic.stall_t is None or now < self.next_stall_read:
+            return _IDLE
+        self.next_stall_read = now + 0.5
+        rc, data = self._read(READ_RAM)
+        if data is None:
+            return rc
+        ram, ram6 = data[RAM_E7_OFFSET], data[RAM_E6_OFFSET]
+        self.ram, self.ram_e6 = ram, ram6
+        if ram == HIGH and ram6 == HIGH:
+            if self.write100_t is None:
+                self.write100_t = now       # RAM is 100: time one full reload period
+            elif now - self.write100_t >= RELOAD_PERIOD_MAX_S:
+                with self.lock:
+                    self.logic.update("e7", bytes([HIGH]), now)
+                    self.logic.update("e6", bytes([HIGH]), now)
+                    self.logic.stall_t = None
+                self.write100_t = None
+            return rc
+        if self.write100_t is None or now - self.write100_t < 1.0:
+            rc = self._write_ram(HIGH, HIGH)      # our 100 did not land (yet)
+            self.write100_t = now
+            return rc
+        # a reload brought a different value although we wrote 100: coded value drifted
+        with self.lock:
+            self.logic.update("e7", bytes([ram]), now)
+            self.logic.update("e6", bytes([ram6]), now)
+        self.next_stall_read = now + 1.0
+        return rc
+
+    def _phase_ram(self, now, low, e6_aktiv):
+        """While lowering: read the RAM copies and repair in the same tick
+        (read + write back-to-back, exactly like the Phase-0 probe)."""
+        self.next_ram = now + RAM_PERIOD_S
+        rc, data = self._read(READ_RAM)
+        if data is None:
+            return rc
+        ram = data[RAM_E7_OFFSET]
+        ram6 = data[RAM_E6_OFFSET]
+        prev, self.ram = self.ram, ram
+        self.ram_e6 = ram6
+        want6 = low if e6_aktiv else HIGH
+        if ram == low and ram6 == want6:
+            if now - self.last_repair_t > RAM_OVERDUE_S:
+                self.next_ram = now + RAM_OK_PERIOD_S
+            return rc
+        # E6 is only touched with the option on, or to undo a leftover lowered E6
+        ok7 = ram in (HIGH, low, self.last_low_written)
+        ok6 = ram6 in (HIGH, low, self.last_e6_written)
+        if ok7 and ok6 and ram != HIGH:
+            # 1.8.0: the RAM still holds a lowered value from before (target changed,
+            # E6 option toggled). Do NOT write now: 27.11.2026 both coding takeovers
+            # followed a value-change write that landed just before a firmware reload.
+            # Wait for the next visible reload and write right after it.
+            return rc
+        if not (ok7 and ok6):
+            self.logic.error = f"unerwarteter RAM-Wert {ram}/{ram6}"
+            return rc
+        # ram == HIGH: the firmware reload restored 100 -> proof that E7 is coded 100;
+        # E6 is reloaded in the same moment, so ram6 is the coded E6
+        self.reload_seen_t = now
+        with self.lock:
+            self.logic.update("e7", bytes([HIGH]), now)
+            if prev not in (None, HIGH) and self.last_e6_written is not None:
+                self.logic.update("e6", bytes([ram6]), now)
+        if ram6 != HIGH and prev not in (None, HIGH) and self.last_e6_written is not None:
+            return rc       # E6 drifted: decide() blocks on the next tick
+        if prev not in (None, HIGH):
+            self.repairs += 1
+        pair = e6_aktiv or ram6 != HIGH
+        rc = self._write_ram(low, want6 if pair else None)
+        if rc == 0x01:
+            self.ram, self.last_low_written = low, low
+            if pair:
+                self.ram_e6 = want6
+                if want6 != HIGH:
+                    self.last_e6_written = want6
+            self.next_ram = now + RAM_QUIET_S
+            self.last_repair_t = now
+        return rc
+
+    def _phase_slow(self, now, lowering):
+        if now < self.next_slow:
+            return _IDLE
+        self.next_slow = now + SLOW_PERIOD_S / 2
+        # 0x27E7 mirrors the RAM copy: while lowering it would read `low`,
+        # so the coded value is then proven by the reload to 100 instead.
+        slot = self.rr_slow % 8
+        self.rr_slow += 1
+        if slot in (1, 5) and not lowering and self.ram in (None, HIGH):
+            return self._read_update(READ_E7, "e7", now)
+        if slot in (3, 7) and self.ram_e6 in (None, HIGH):
+            return self._read_update(READ_E6, "e6", now)
+        if slot == 6:
+            return self._read_update(READ_AUSSEN, "aussen", now)
+        return self._read_update(READ_FAULT, "fault", now)
+
+    def _phase_temp(self, now, lowering):
+        """Boiler temperature / setpoint / flue gas (pre-boost, learning, curve)."""
+        if now < self.next_temp:
+            return _IDLE
+        self.next_temp = now + TEMP_PERIOD_S / 3
+        spec, key = ((READ_KESSEL, "kessel"), (READ_SOLL, "soll"),
+                     (READ_ABGAS, "abgas"))[self.rr_temp % 3]
+        self.rr_temp += 1
+        return self._read_update(spec, key, now)
+
+    def _phase_state(self, now, lowering):
+        """Fast state reads (round robin)."""
+        if now < self.next_state:
+            return _IDLE
+        self.next_state = now + STATE_PERIOD_S / 3
+        spec, key = ((READ_GFA, "gfa"), (READ_WW, "ww"), (READ_VALVE, "valve"))[self.rr_state % 3]
+        self.rr_state += 1
+        return self._read_update(spec, key, now)
 
     def _read_update(self, spec, key, now):
         rc, data = self._read(spec)
@@ -883,8 +1113,11 @@ class PumpGuard:
         with self.lock:
             self.logic.ts = {}
             self.logic.error = None
+            if self.logic.takt is not None:
+                self.logic.takt.verwerfen()      # a link gap breaks the running cycle
 
 
+_IDLE = object()     # phase sentinel: nothing to send in this phase
 _guard = None
 
 

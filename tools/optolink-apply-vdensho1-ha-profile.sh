@@ -120,7 +120,8 @@ pumpguard_patcher_tmp="$(mktemp)"
 pumpguard_module_tmp="$(mktemp)"
 fanp06_patcher_tmp="$(mktemp)"
 fanp06_module_tmp="$(mktemp)"
-trap 'rm -f "$tmp" "$gfa_patcher_tmp" "$poll_patcher_tmp" "$link_patcher_tmp" "$p300rt_patcher_tmp" "$pumpguard_patcher_tmp" "$pumpguard_module_tmp" "$fanp06_patcher_tmp" "$fanp06_module_tmp"' EXIT
+taktmodel_module_tmp="$(mktemp)"
+trap 'rm -f "$tmp" "$gfa_patcher_tmp" "$poll_patcher_tmp" "$link_patcher_tmp" "$p300rt_patcher_tmp" "$pumpguard_patcher_tmp" "$pumpguard_module_tmp" "$fanp06_patcher_tmp" "$fanp06_module_tmp" "$taktmodel_module_tmp"' EXIT
 
 cs_repo_fetch "$PROFILE_REL" "$tmp"
 python3 -m py_compile "$tmp"
@@ -141,6 +142,9 @@ cs_repo_fetch tools/optolink-apply-pump-guard-patch.py "$pumpguard_patcher_tmp"
 python3 -m py_compile "$pumpguard_patcher_tmp"
 cs_repo_fetch config/optolink-splitter/pump_guard.py "$pumpguard_module_tmp"
 python3 -m py_compile "$pumpguard_module_tmp"
+# learning cycle detection used by pump_guard 2.x (optional import, guard runs without it)
+cs_repo_fetch config/optolink-splitter/takt_model.py "$taktmodel_module_tmp"
+python3 -m py_compile "$taktmodel_module_tmp"
 
 cs_repo_fetch tools/optolink-apply-fan-p06-patch.py "$fanp06_patcher_tmp"
 python3 -m py_compile "$fanp06_patcher_tmp"
@@ -197,7 +201,7 @@ if [[ -n "${COMMUNITY_SCRIPTS_ROOT:-}" && -f "${COMMUNITY_SCRIPTS_ROOT}/runtime/
   runtime_tree="${COMMUNITY_SCRIPTS_ROOT}/runtime"
   while IFS= read -r -d '' f; do
     rel="$(basename "$f")"
-    [[ "$rel" == "pump_guard.py" || "$rel" == "fan_p06.py" ]] && continue
+    [[ "$rel" == "pump_guard.py" || "$rel" == "fan_p06.py" || "$rel" == "takt_model.py" ]] && continue
     [[ " ${runtime_patch_files[*]} " == *" $rel "* ]] || runtime_patch_files+=("$rel")
   done < <(find "$runtime_tree" -maxdepth 1 -name '*.py' -print0 | sort -z)
 fi
@@ -210,6 +214,11 @@ had_pumpguard=0
 if [[ -f "$APP_DIR/pump_guard.py" ]]; then
   had_pumpguard=1
   cp -a "$APP_DIR/pump_guard.py" "$APP_DIR/pump_guard.py.bak-$STAMP"
+fi
+had_taktmodel=0
+if [[ -f "$APP_DIR/takt_model.py" ]]; then
+  had_taktmodel=1
+  cp -a "$APP_DIR/takt_model.py" "$APP_DIR/takt_model.py.bak-$STAMP"
 fi
 had_fanp06=0
 if [[ -f "$APP_DIR/fan_p06.py" ]]; then
@@ -257,6 +266,11 @@ rollback_profile() {
   fi
   if [[ "$had_fanp06" == "1" ]]; then
     cp -a "$APP_DIR/fan_p06.py.bak-$STAMP" "$APP_DIR/fan_p06.py"
+  fi
+  if [[ "$had_taktmodel" == "1" ]]; then
+    cp -a "$APP_DIR/takt_model.py.bak-$STAMP" "$APP_DIR/takt_model.py"
+  else
+    rm -f "$APP_DIR/takt_model.py"
   fi
 }
 
@@ -367,6 +381,7 @@ fi
 # switches it on (retained openv/pump_guard/enabled/state). Under VS1 the hook
 # is inert. E7 must stay persistently coded to 100 %.
 echo "Installing fail-safe pump guard..."
+install -m 0644 -o optolink -g optolink "$taktmodel_module_tmp" "$APP_DIR/takt_model.py"
 install -m 0644 -o optolink -g optolink "$pumpguard_module_tmp" "$APP_DIR/pump_guard.py"
 if ! "$APP_DIR/venv/bin/python" "$pumpguard_patcher_tmp" --apply; then
   echo "Pump guard integration failed." >&2
