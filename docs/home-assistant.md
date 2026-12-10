@@ -374,6 +374,8 @@ Sind alle Ringe voll offen (Stufe 8), erledigt der Dienst den hydraulischen Abgl
 Voreinstellung (Ring am Ventileinsatz): Skala 1–8, **8 = voll offen**, 1 = stärkste Drosselung.
 Ventile mit anderer Skala (z. B. 1–6) bekommen in der Raum-Config `"ring_max": 6`; die höchste
 Stufe ist immer voll offen, das Stufenfeld im Dashboard geht dann nur bis dahin.
+Ringe mit „N“ (z. B. Danfoss RA-N, 1–7 + N): N ist voll offen und wird als nächsthöhere Zahl
+eingetragen (`"ring_max": 8`, N = 8).
 Ventile ohne Voreinstellung (z. B. Unterteil Serie „A“, nur auf/zu über das Thermostat) bekommen
 `"ring_fest": true`: keine Ring-Empfehlung, der Raum wird nur über den Offset abgeglichen.
 Die Kerbe am Ventil ist die Ablesemarke: Die Zahl, die auf der Kerbe steht, ist die eingestellte Stufe.

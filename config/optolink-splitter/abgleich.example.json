@@ -37,7 +37,7 @@
       "temperature": "sensor.temperatur_badezimmer_temperature",
       "plan": "schedule.heizplanbadezimmer",
       "manuell": "input_boolean.heizplan_bad_manuell",
-      "ring_max": 7
+      "ring_max": 8
     },
     {
       "id": "gaste_wc",
