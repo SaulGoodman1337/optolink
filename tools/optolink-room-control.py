@@ -734,6 +734,13 @@ class RoomController:
         # own, else the target its schedule applies. Show it in every state.
         for key, value in self.schedule_info.items():
             self.status.setdefault(key, value)
+        # Night thresholds depend only on the reduced target and the config,
+        # so show them outside the reduced phase too (otherwise the HA
+        # sensors stay unknown all day after a restart).
+        reduced = self.schedule_info.get("reduced_target_c")
+        if reduced is not None and 3 <= reduced <= 37:
+            self.status.setdefault("nacht_ein_c", round(reduced + self.config["nacht_ein"], 2))
+            self.status.setdefault("nacht_aus_c", round(reduced + self.config["nacht_aus"], 2))
         base = self.status.get("base_target_c")
         if base is not None:
             self.status.setdefault("effective_target_c", self.owned or base)
