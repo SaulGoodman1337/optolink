@@ -5,7 +5,7 @@
 | Schritt | Was passiert |
 |---|---|
 | Pull Request | CI (`ci.yml`): alle Tests, ruff, shellcheck. `package.yml` baut das .deb als Artefakt |
-| Push auf `claude/*` | .deb wird unter **testing** veröffentlicht (Version mit `~test`) |
+| Push auf einen anderen Branch | .deb wird im eigenen Kanal **testing-&lt;Branch&gt;** veröffentlicht (z. B. `testing-qi2fab`, Version mit `~test`). Parallele Branches überholen sich nicht; der Host folgt dem Kanal, der in `Suites:` steht |
 | Merge auf `main` | .deb wird unter **stable** veröffentlicht |
 | `update` am LXC | `apt-get install --only-upgrade optolink-splitter-ha`. Der postinst ruft `optolink-deploy` auf |
 
