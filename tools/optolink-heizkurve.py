@@ -82,7 +82,7 @@ CONFIG_FILE = os.environ.get("OPTOLINK_HEIZKURVE_CONFIG", "/etc/optolink/heizkur
 STATE_DIR = os.environ.get("OPTOLINK_HEIZKURVE_STATE_DIR", "/var/lib/optolink-heizkurve")
 TOKEN_FILE = "/etc/optolink/ha-token"
 APP_DIR = "/opt/optolink"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 P = "vitodens_200_wb2a_"
 DEFAULT_ENTITIES = {
@@ -136,6 +136,7 @@ DEFAULTS = {
 }
 KONFIDENZ = {"keine": 0, "gering": 1, "mittel": 2, "gut": 3}
 SAMPLE_S = 300
+RETRY_S = 120
 
 
 # --------------------------------------------------------------------------- #
@@ -1397,14 +1398,16 @@ class Service:
     def run(self):
         interval = max(5, int(self.cfg["interval_minutes"])) * 60
         while True:
+            ok = False
             try:
-                self.run_once()
+                ok = self.run_once().get("status") not in ("unvollständig", "Fehler")
             except Exception as exc:
                 print(f"FEHLER: {exc!r}", flush=True)
                 self.publish("state", {"status": "Fehler", "begruendung": str(exc)[:240],
                                        "stand": time.strftime("%Y-%m-%d %H:%M")})
             self.wake.clear()
-            self.wake.wait(interval)
+            # HA kurz weg (Neustart): nach 2 min erneut statt erst nach dem vollen Intervall
+            self.wake.wait(interval if ok else min(interval, RETRY_S))
             time.sleep(2)
 
 
