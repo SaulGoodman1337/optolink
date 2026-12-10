@@ -669,6 +669,146 @@ poll_list = {
         },
 
         # -----------------------------------------------------------------
+        # Learning cycle detection (pump_guard 2.0, takt_model.py): measured
+        # cycling state of the last hour, online model of the cycle period vs.
+        # setpoint / radiator valves / outside temperature / pause pump level,
+        # optional controller that picks the pause pump level (UCB).
+        # Status JSON: {mqtt_base}/pump_guard/takt (every 30 s, retained).
+        # -----------------------------------------------------------------
+        {
+            "domain": "switch",
+            "icon": "mdi:brain",
+            "payload_on": "ON",
+            "payload_off": "OFF",
+            "optimistic": False,
+            "nopoll": [
+                {
+                    "name": "pumpensteuerung_lernregler_aktiv",
+                    "state_topic": "{mqtt_base}/pump_guard/takt_aktiv/state",
+                    "command_topic": "{mqtt_base}/pump_guard/takt_aktiv/set",
+                },
+            ],
+        },
+        {
+            "domain": "number",
+            "entity_category": "config",
+            "mode": "slider",
+            "units": [
+                {
+                    "min": 20,
+                    "max": 100,
+                    "step": 20,
+                    "unit_of_measurement": "%",
+                    "icon": "mdi:arrow-expand-horizontal",
+                    "nopoll": [
+                        {
+                            "name": "pumpensteuerung_lernregler_min",
+                            "state_topic": "{mqtt_base}/pump_guard/takt_min/state",
+                            "command_topic": "{mqtt_base}/pump_guard/takt_min/set",
+                        },
+                        {
+                            "name": "pumpensteuerung_lernregler_max",
+                            "state_topic": "{mqtt_base}/pump_guard/takt_max/state",
+                            "command_topic": "{mqtt_base}/pump_guard/takt_max/set",
+                        },
+                    ],
+                },
+                {
+                    "min": 2,
+                    "max": 12,
+                    "step": 1,
+                    "unit_of_measurement": "Starts/h",
+                    "icon": "mdi:counter",
+                    "nopoll": [
+                        {
+                            "name": "pumpensteuerung_takt_schwelle",
+                            "state_topic": "{mqtt_base}/pump_guard/takt_schwelle/state",
+                            "command_topic": "{mqtt_base}/pump_guard/takt_schwelle/set",
+                        },
+                    ],
+                },
+            ],
+        },
+        {
+            "domain": "sensor",
+            "icon": "mdi:sine-wave",
+            "nopoll": [
+                {
+                    "name": "pumpensteuerung_takt_zustand",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.zustand | default('unknown') }}",
+                    "json_attributes_topic": "{mqtt_base}/pump_guard/takt",
+                    "json_attributes_template": "{{ {'kontext': value_json.kontext, 'letzter_zyklus': value_json.letzter_zyklus, 'tabelle': value_json.tabelle, 'risiko_soll': value_json.risiko_soll, 'aktion_vorboost': value_json.aktion_vorboost, 'empfehlung_vorboost': value_json.empfehlung_vorboost, 'brenndauer_median_s': value_json.brenndauer_median_s, 'verworfen': value_json.verworfen, 'regler_aktiv': value_json.regler_aktiv} | tojson }}",
+                },
+            ],
+        },
+        {
+            "domain": "sensor",
+            "state_class": "measurement",
+            "unit_of_measurement": "Starts/h",
+            "icon": "mdi:counter",
+            "suggested_display_precision": 1,
+            "nopoll": [
+                {
+                    "name": "pumpensteuerung_starts_pro_stunde",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.starts_h if value_json.starts_h is not none else 'None' }}",
+                },
+                {
+                    "name": "pumpensteuerung_prognose_starts_pro_stunde",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.prognose_starts_h if value_json.prognose_starts_h is not none else 'None' }}",
+                },
+            ],
+        },
+        {
+            "domain": "sensor",
+            "state_class": "measurement",
+            "unit_of_measurement": "%",
+            "suggested_display_precision": 0,
+            "nopoll": [
+                {
+                    "name": "pumpensteuerung_kurzbrand_anteil",
+                    "icon": "mdi:timer-alert-outline",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ (value_json.kurz_anteil * 100) | round(0) if value_json.kurz_anteil is not none else 'None' }}",
+                },
+                {
+                    "name": "pumpensteuerung_taktrisiko",
+                    "icon": "mdi:alert-decagram-outline",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.taktrisiko if value_json.taktrisiko is not none else 'None' }}",
+                },
+                {
+                    "name": "pumpensteuerung_lern_pausendrehzahl",
+                    "icon": "mdi:pump",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.aktion_stufe if value_json.aktion_stufe is not none else 'None' }}",
+                },
+                {
+                    "name": "pumpensteuerung_empfohlene_pausendrehzahl",
+                    "icon": "mdi:lightbulb-on-outline",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.empfehlung_stufe if value_json.empfehlung_stufe is not none else 'None' }}",
+                },
+            ],
+        },
+        {
+            "domain": "sensor",
+            "entity_category": "diagnostic",
+            "enabled_by_default": True,
+            "state_class": "total_increasing",
+            "icon": "mdi:school-outline",
+            "nopoll": [
+                {
+                    "name": "pumpensteuerung_gelernte_zyklen",
+                    "state_topic": "{mqtt_base}/pump_guard/takt",
+                    "value_template": "{{ value_json.gelernt | default(0) }}",
+                },
+            ],
+        },
+
+        # -----------------------------------------------------------------
         # Real fan speed in permanent P300 (fan_p06.py in the splitter): while
         # the flame is on, a short read-only VS1 window reads GFA P80/P06/P09/
         # P87 and publishes them to the normal GFA topics above. Each window

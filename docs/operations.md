@@ -545,6 +545,23 @@ ON|OFF, `vorboost/set` 0–10 K, jeweils retained `…/state`; `status` (JSON),
 „Vorboost aktiv“, Zahlen „Normaldrehzahl“, „Nachlauf“, „Vorboost“, Sensoren
 Zustand/Grund/RAM-E7/Korrekturen/Kessel unter Soll/Startschwelle.
 
+**Lernende Takterkennung (2.0.0, `takt_model.py`):** misst jeden Heizzyklus
+(Flamme aus bis zur nächsten Flamme aus) und lernt online, wie lange ein Zyklus
+bei Kessel-Soll, mittlerer Thermostat-Ventilöffnung (HA-Automation aus
+`homeassistant-pump-guard-package.yaml`, Topic `ventile/set`), Außentemperatur
+(`0x0800`, liest der Wächter selbst) und gewählter Pumpenstufe in der Pause
+dauert und wie wahrscheinlich ein Kurzbrand (< 2 min) ist. Mit `takt_aktiv` wählt
+der Wächter die Pausen-Stufe (20/40/60/80/100 %, Grenzen `takt_min`/`takt_max`)
+und Vorboost je Zyklus selbst (UCB: Prognose + Unsicherheitsbonus, anfangs also
+auch zum Ausprobieren). Aus = feste Normaldrehzahl, das Modell lernt mit.
+Zyklen mit Warmwasser, Ventil nicht auf Heizen, Pause > 3 h (Nachtabschaltung)
+oder Wächter länger als 60 s nicht in Kontrolle werden verworfen. Das Modell
+wird retained unter `takt_modell` gespeichert und nach einem Neustart geladen.
+Status-JSON `takt` (alle 30 s, retained): `zustand` (Ruhig/Grenzbereich/Takten/
+Kein Heizbetrieb), `starts_h`, `kurz_anteil`, `taktrisiko`, `prognose_starts_h`,
+`empfehlung_stufe`, `tabelle` (Prognose je Aktion), `risiko_soll` (Prognose bei
+Soll ±2/±4 K, für den Heizkurven-Dienst). Details: `docs/takterkennung.md`.
+
 Installation: der Profil-Helfer installiert Modul und Hook
 (`tools/optolink-apply-pump-guard-patch.py`). Unter VS1 ist der Hook inaktiv.
 Sofort-Rückfall: Schalter aus, oder `systemctl stop optolink-splitter`.

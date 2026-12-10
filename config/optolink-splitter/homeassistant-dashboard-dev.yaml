@@ -4375,6 +4375,123 @@ views:
         column_span: 2
         cards:
           - type: heading
+            heading: Takterkennung (lernend)
+            heading_style: title
+            icon: mdi:sine-wave
+            badges:
+              - type: entity
+                entity: sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand
+                name: Zustand
+                show_state: true
+                show_icon: true
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand
+            name: Takten jetzt
+            icon: mdi:sine-wave
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_starts_pro_stunde
+            name: Starts letzte Stunde
+            icon: mdi:counter
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_kurzbrand_anteil
+            name: Kurzbrände (< 2 min)
+            icon: mdi:timer-alert-outline
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_taktrisiko
+            name: Taktrisiko (Modell)
+            icon: mdi:alert-decagram-outline
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_prognose_starts_pro_stunde
+            name: Prognose Starts/h
+            icon: mdi:crystal-ball
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_empfohlene_pausendrehzahl
+            name: Empfohlene Pausen-Drehzahl
+            icon: mdi:lightbulb-on-outline
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: switch.vitodens_200_wb2a_pumpensteuerung_lernregler_aktiv
+            name: Lernregler (Pausen-Drehzahl)
+            icon: mdi:brain
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: sensor.vitodens_200_wb2a_pumpensteuerung_lern_pausendrehzahl
+            name: Aktuelle Pausen-Stufe
+            icon: mdi:pump
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: number.vitodens_200_wb2a_pumpensteuerung_lernregler_min
+            name: Lernregler min
+            features:
+              - type: numeric-input
+                style: buttons
+            features_position: inline
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: tile
+            entity: number.vitodens_200_wb2a_pumpensteuerung_lernregler_max
+            name: Lernregler max
+            features:
+              - type: numeric-input
+                style: buttons
+            features_position: inline
+            grid_options:
+              columns: 6
+              rows: 1
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: sensor.vitodens_200_wb2a_pumpensteuerung_starts_pro_stunde
+                name: Starts/h gemessen
+              - entity: sensor.vitodens_200_wb2a_pumpensteuerung_prognose_starts_pro_stunde
+                name: Starts/h Prognose
+            grid_options:
+              columns: full
+          - type: markdown
+            content: >-
+              {% set a = state_attr('sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand', 'tabelle') or [] %}
+              {% set k = state_attr('sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand', 'kontext') or {} %}
+              **Prognose je Pausen-Drehzahl** (Soll {{ k.soll }} °C, Ventile {{ k.ventile }} %,
+              außen {{ k.aussen }} °C):
+              {% for p in a if not p.vorboost %}
+              - {{ p.stufe }} %: {{ p.starts_h }} Starts/h, Kurzbrand {{ (p.p_kurz * 100) | round(0) }} %
+              {% endfor %}
+
+              Gemessen wird jeder Heizzyklus (Flamme aus bis zur nächsten Flamme aus).
+              Das Modell lernt daraus, wie lange ein Zyklus bei dieser Vorlauf-Solltemperatur,
+              dieser mittleren Thermostat-Ventilöffnung, dieser Außentemperatur und der
+              gewählten Pumpenstufe in der Brennerpause dauert. Mit **Lernregler** an wählt der
+              Wächter die Pausen-Stufe selbst (anfangs auch zum Ausprobieren); aus = feste
+              Normaldrehzahl, das Modell lernt trotzdem mit.
+            grid_options:
+              columns: full
+
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
             heading: Heizkreis-Regelparameter
             heading_style: title
             icon: mdi:tune-variant
