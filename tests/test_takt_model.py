@@ -169,6 +169,15 @@ class LernerTest(unittest.TestCase):
         L.stufe_min, L.stufe_max = 90, 95                 # no grid level inside
         self.assertEqual({a[0] for a in L.aktionen()}, {90})
 
+    def test_live_table_follows_context(self):
+        L = tm.TaktLerner()
+        self.assertIsNone(L.empfehlung())
+        L.aktualisiere({"soll": None})
+        self.assertIsNone(L.empfehlung())
+        L.aktualisiere(CTX)
+        self.assertEqual(L.empfehlung()["stufe"], 20)       # untrained: lowest level (energy)
+        self.assertIsNone(L.aktion)
+
     def test_risk_by_setpoint(self):
         L = tm.TaktLerner()
         L.heiz_start(0.0)

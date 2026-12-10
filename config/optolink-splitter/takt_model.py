@@ -338,6 +338,14 @@ class TaktLerner:
         self._offen = (t, dict(ctx), self.aktion[0], self.aktion[1])
         self._start_t = None
 
+    def aktualisiere(self, ctx):
+        """Refresh the prediction table for the live context (without exploration); the
+        action of the running pause is not changed."""
+        if ctx.get("soll") is None:
+            return
+        self.ctx = dict(ctx)
+        _, self.tabelle = self.modell.waehle(ctx, self.aktionen(), 0.0, self.energie)
+
     def verwerfen(self):
         if self._offen is not None:
             self.verworfen += 1

@@ -378,6 +378,7 @@ class GuardLogic:
 
     def takt_status(self, now):
         tk = self.takt
+        tk.aktualisiere(self.takt_kontext(now))     # prediction for the current conditions
         st = tk.erkennung.zustand(now)
         emp = tk.empfehlung()
         st.update({
