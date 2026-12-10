@@ -202,3 +202,5 @@ class OffsetIndexTest(unittest.TestCase):
         self.assertEqual(ab.index_to_offset("6"), -0.5)
         self.assertEqual(ab.index_to_offset(1.5), 1.5)     # HmIP float in K
         self.assertIsNone(ab.index_to_offset(None))
+        self.assertEqual(ab.index_to_offset(0.0, hmip=True), 0.0)    # HmIP 0 K, not index 0
+        self.assertEqual(ab.index_to_offset(2, hmip=True), 2.0)

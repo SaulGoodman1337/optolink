@@ -126,10 +126,13 @@ def offset_to_index(k: float) -> int:
     return int(round((k + 3.5) * 2))
 
 
-def index_to_offset(v) -> float | None:
+def index_to_offset(v, hmip: bool = False) -> float | None:
+    """BidCos ENUM index 0..14 -> K; HmIP devices report K directly (0.0 = 0 K, not index 0)."""
     f = _num(v)
     if f is None:
         return None
+    if hmip:
+        return f
     if abs(f - round(f)) < 1e-9 and 0 <= f <= 14:
         return round(f) * 0.5 - 3.5
     return f  # HmIP devices report the offset in K as float
@@ -470,7 +473,7 @@ def read_offset(ha_url: str, token: str, room: dict) -> float | None:
     """Current offset in K from the CCU's MASTER cache (no radio traffic)."""
     out = ha_call(ha_url, token, "homematicip_local", "get_paramset", _paramset_target(room),
                   response=True)
-    return index_to_offset(_find_key(out, "TEMPERATURE_OFFSET"))
+    return index_to_offset(_find_key(out, "TEMPERATURE_OFFSET"), hmip=room.get("offset_typ") == "hmip")
 
 
 def write_offset(ha_url: str, token: str, room: dict, value: float,
