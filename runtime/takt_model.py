@@ -46,11 +46,19 @@ SIGMA_PRIOR_W = 5.0        # valve context older than this counts as unknown
 SOLL_C, SOLL_S = 38.0, 4.0
 VENT_C, VENT_S = 40.0, 30.0
 AUSSEN_C, AUSSEN_S = 4.0, 5.0
-STUFE_C, STUFE_S = 60.0, 40.0
+# The action is centred at the reference level (lowest level, no Vorboost): all action
+# terms are 0 there. History only knows that level, so without this the intercept and the
+# level terms are collinear and untried levels get arbitrary predictions. With it, an
+# untried level is predicted like the known one until data says otherwise.
+STUFE_C, STUFE_S = 20.0, 80.0
+NACHLAUF_C, NACHLAUF_S = 1.0, 3.0
 
 FEATURES = ("1", "soll", "ventile", "aussen", "nachlauf", "stufe", "stufe2", "vorboost",
             "stufe*soll", "stufe*ventile", "stufe*aussen", "vorboost*soll", "vorboost*aussen")
 DIM = len(FEATURES)
+# prior variance per coefficient (ln units): the intercept takes the level freely, context
+# terms are moderately free, action terms start near "no effect" (+-1 = factor 2.7)
+P0 = [100.0, 4.0, 4.0, 4.0, 4.0] + [1.0] * (DIM - 5)
 
 
 def features(ctx, stufe, vorboost):
@@ -58,7 +66,7 @@ def features(ctx, stufe, vorboost):
     s = ((ctx.get("soll") or SOLL_C) - SOLL_C) / SOLL_S
     v = 0.0 if ctx.get("ventile") is None else (ctx["ventile"] - VENT_C) / VENT_S
     a = ((ctx.get("aussen") if ctx.get("aussen") is not None else AUSSEN_C) - AUSSEN_C) / AUSSEN_S
-    n = min(float(ctx.get("nachlauf_min") or 0.0), 30.0) / 3.0
+    n = (min(float(ctx.get("nachlauf_min") or 0.0), 30.0) - NACHLAUF_C) / NACHLAUF_S
     lv = (float(stufe) - STUFE_C) / STUFE_S
     b = 1.0 if vorboost else 0.0
     return [1.0, s, v, a, n, lv, lv * lv, b, lv * s, lv * v, lv * a, b * s, b * a]
@@ -72,10 +80,6 @@ def _matvec(m, v):
     return [_dot(row, v) for row in m]
 
 
-def _eye(n, d):
-    return [[d if i == j else 0.0 for j in range(n)] for i in range(n)]
-
-
 class RLS:
     """Recursive least squares with exponential forgetting and a covariance cap.
 
@@ -85,10 +89,12 @@ class RLS:
     excited (e.g. a pump level that is never tried any more).
     """
 
-    def __init__(self, dim=DIM, lam=0.998, p0=4.0, p_max=50.0):
-        self.dim, self.lam, self.p0, self.p_max = dim, lam, p0, p_max
+    def __init__(self, dim=DIM, lam=0.998, p0=None, p_max=100.0):
+        p0 = P0 if p0 is None and dim == DIM else (p0 if p0 is not None else 4.0)
+        self.dim, self.lam, self.p_max = dim, lam, p_max
+        self.p0 = list(p0) if isinstance(p0, (list, tuple)) else [float(p0)] * dim
         self.theta = [0.0] * dim
-        self.P = _eye(dim, p0)
+        self.P = [[self.p0[i] if i == j else 0.0 for j in range(dim)] for i in range(dim)]
         self.n = 0
         self.sse = 0.0          # exponentially weighted squared residuals (prior residual)
         self.w = 0.0
@@ -117,8 +123,9 @@ class RLS:
             for j in range(i + 1, self.dim):
                 m = 0.5 * (self.P[i][j] + self.P[j][i])
                 self.P[i][j] = self.P[j][i] = m
-            if self.P[i][i] > self.p_max:
-                f = math.sqrt(self.p_max / self.P[i][i])
+            cap = max(self.p_max if i == 0 else 0.0, self.p0[i])   # never above its prior
+            if self.P[i][i] > cap:
+                f = math.sqrt(cap / self.P[i][i])
                 for j in range(self.dim):
                     self.P[i][j] *= f
                     self.P[j][i] *= f
@@ -143,7 +150,7 @@ class RLS:
 class OnlineLogit:
     """Online Bayesian logistic regression (extended Kalman filter update)."""
 
-    def __init__(self, dim=DIM, lam=0.998, p0=4.0, p_max=50.0):
+    def __init__(self, dim=DIM, lam=0.998, p0=None, p_max=100.0):
         self.rls = RLS(dim, lam, p0, p_max)     # reuse storage of theta/P
 
     @staticmethod
@@ -164,8 +171,9 @@ class OnlineLogit:
         r.P = [[(r.P[i][j] - w * Px[i] * Px[j] / denom) / r.lam for j in range(r.dim)]
                for i in range(r.dim)]
         for i in range(r.dim):
-            if r.P[i][i] > r.p_max:
-                f = math.sqrt(r.p_max / r.P[i][i])
+            cap = max(r.p_max if i == 0 else 0.0, r.p0[i])
+            if r.P[i][i] > cap:
+                f = math.sqrt(cap / r.P[i][i])
                 for j in range(r.dim):
                     r.P[i][j] *= f
                     r.P[j][i] *= f
