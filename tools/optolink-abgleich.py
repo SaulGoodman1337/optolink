@@ -313,6 +313,8 @@ def room_ring_max(room: dict) -> float:
 def _ring_advice(direction: int, ring: float | None, c: dict, why: str) -> tuple[str, float, str]:
     """Ring hint; the second tuple member (offset) is unused for ring actions."""
     name = "Ring +" if direction > 0 else "Ring -"
+    if c.get("ring_fest"):
+        return "halten", 0.0, f"{why}, Ventil ohne Voreinstellung (immer voll offen): Heizkurve, Pumpe oder Heizkörpergröße prüfen."
     if ring is None:
         return name, 0.0, f"{why}: manuelle Voreinstellung {'erhöhen' if direction > 0 else 'verkleinern'} (aktuelle Stufe fehlt, bitte im Dashboard eintragen)."
     new = ring + direction
@@ -934,7 +936,7 @@ class Service:
             ores["zwangsoffen"] = res.get("zwangsoffen")
             self._soll_check(r, st, res)
             aktion, new, grund = decide_offset(
-                ores, offsets[rid], st["offset_start"], {**oc, "ring_max": room_ring_max(r)}, hours_since_change=hours,
+                ores, offsets[rid], st["offset_start"], {**oc, "ring_max": room_ring_max(r), "ring_fest": bool(r.get("ring_fest"))}, hours_since_change=hours,
                 day_change=sum(abs(c[1]) for c in hist_ch),
                 setpoint_age_h=res.get("_setpoint_age"), available=bool(res.get("_available")),
                 ring=st.get("stufe"))
@@ -1052,6 +1054,8 @@ def self_test() -> int:
     assert decide_offset(cold, 0, 0, {}, ring=8, **kw)[0] == "halten"      # ring maxed: curve/pump
     assert decide_offset(cold, 0, 0, {"ring_max": 6}, ring=6, **kw)[0] == "halten"  # 1-6 valve maxed
     assert room_ring_max({"ring_max": 6}) == 6 and room_ring_max({}) == 8
+    assert decide_offset(good, 3.5, 0, {"ring_fest": True}, ring=None, **kw)[0] == "halten"  # no presetting
+    assert decide_offset(cold, 0, 0, {"ring_fest": True}, ring=None, **kw)[0] == "halten"
     cold_s = [{"t": t0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
     assert emergency_room(cold_s, 1.0, 0.0, {}) and not emergency_room(cold_s, 0.0, 0.0, {})
     assert not emergency_room(cold_s[:10], 1.0, 0.0, {})

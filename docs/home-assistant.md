@@ -374,6 +374,8 @@ Sind alle Ringe voll offen (Stufe 8), erledigt der Dienst den hydraulischen Abgl
 Voreinstellung (Ring am Ventileinsatz): Skala 1–8, **8 = voll offen**, 1 = stärkste Drosselung.
 Ventile mit anderer Skala (z. B. 1–6) bekommen in der Raum-Config `"ring_max": 6`; die höchste
 Stufe ist immer voll offen, das Stufenfeld im Dashboard geht dann nur bis dahin.
+Ventile ohne Voreinstellung (z. B. Unterteil Serie „A“, nur auf/zu über das Thermostat) bekommen
+`"ring_fest": true`: keine Ring-Empfehlung, der Raum wird nur über den Offset abgeglichen.
 Die Kerbe am Ventil ist die Ablesemarke: Die Zahl, die auf der Kerbe steht, ist die eingestellte Stufe.
 
 - **Schreibweg (HM-CC-RT-DN):** `homematicip_local.put_paramset` mit `device_address` (ohne

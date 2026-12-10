@@ -36,7 +36,8 @@
       "valve": "sensor.badezimmer_ventil_offnungsgrad",
       "temperature": "sensor.temperatur_badezimmer_temperature",
       "plan": "schedule.heizplanbadezimmer",
-      "manuell": "input_boolean.heizplan_bad_manuell"
+      "manuell": "input_boolean.heizplan_bad_manuell",
+      "ring_fest": true
     },
     {
       "id": "gaste_wc",
