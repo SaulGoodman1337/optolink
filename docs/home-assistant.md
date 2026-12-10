@@ -367,9 +367,12 @@ eintragen. Jede Änderung startet die Auswertung dieses Heizkörpers neu, damit 
 
 ### Offset-Regler (automatischer Abgleich über Thermostat-Offset)
 
-Sind alle Ringe voll offen (Stufe 7), erledigt der Dienst den hydraulischen Abgleich über den
+Sind alle Ringe voll offen (Stufe 8), erledigt der Dienst den hydraulischen Abgleich über den
 **Temperatur-Offset der Thermostate**. Bewertet wird mit dem Raumtemperatursensor des Raums
 (`temperature`), ohne Sensor mit dem Thermostat-Messwert.
+
+Voreinstellung (Ring am Ventileinsatz): Skala 1–8, **8 = voll offen**, 1 = stärkste Drosselung.
+Die Kerbe am Ventil ist die Ablesemarke: Die Zahl, die auf der Kerbe steht, ist die eingestellte Stufe.
 
 - **Schreibweg (HM-CC-RT-DN):** `homematicip_local.put_paramset` mit `device_address` (ohne
   Kanal), `paramset_key: MASTER`, `TEMPERATURE_OFFSET` als Index 0–14 (= −3,5…+3,5 K, 7 = 0 K).
@@ -379,7 +382,7 @@ Sind alle Ringe voll offen (Stufe 7), erledigt der Dienst den hydraulischen Abgl
   Add-on-Netz (per SSH auf die HA-VM), das ist für den Dauerbetrieb zu zerbrechlich.
 - **Regel:** Raum im Mittel > 0,7 K über Soll bei Ventil ≥ 40 % offen → Offset +0,5 K. Raum ≥ 25 %
   der Zeit unter Soll → vorigen Schritt zurücknehmen bzw. −0,5 K, wenn das Ventil noch nicht offen ist.
-- **Manueller Ring (Stufe 1–7):** Reicht der Offset nicht (Obergrenze erreicht bei zu warmem Raum
+- **Manueller Ring (Stufe 1–8):** Reicht der Offset nicht (Obergrenze erreicht bei zu warmem Raum
   bzw. Raum unterversorgt trotz offenem Ventil), steht in `offset_aktion` **Ring −/Ring +** mit der
   Zielstufe. Den Ring dreht man von Hand und trägt die Stufe in
   `number.abgleich_<raum>_voreinstellung` ein; das wird mit Datum dokumentiert

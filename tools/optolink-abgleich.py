@@ -100,7 +100,7 @@ UNDER_K = 0.5
 OVER_K = 1.0
 OFFSET_DEFAULTS = {
     "min": -3.5, "max": 3.5, "step": 0.5,   # device limits of the HM-CC-RT-DN
-    "ring_min": 1.0, "ring_max": 7.0,       # manual presetting ring 1-7
+    "ring_min": 1.0, "ring_max": 8.0,       # manual presetting ring 1-8 (8 = fully open)
     "min_hours": 6.0,            # heating hours of data since the last change
     "step_interval_hours": 6.0,  # per room between two changes
     "daily_limit": 1.0,          # K of total change per room in 24 h
@@ -324,7 +324,7 @@ def decide_offset(res: dict, offset: float, start: float, cfg: dict, *,
     """One thermostat-offset step: returns (aktion, neuer_offset, grund).
 
     aktion: "+" / "-" (step), "Ring -" / "Ring +" (offset cannot do it, the manual
-    presetting ring 1-7 should be turned), "halten" (nothing to do), "warten" (not allowed now).
+    presetting ring 1-8 should be turned), "halten" (nothing to do), "warten" (not allowed now).
     """
     c = {**OFFSET_DEFAULTS, **cfg}
     step = float(c["step"])
@@ -560,7 +560,7 @@ def discovery_messages(base: str, rooms: list[dict], offset_enabled: bool = Fals
             "default_entity_id": f"number.abgleich_{rid}_voreinstellung",
             "state_topic": f"{base}/abgleich/{rid}/voreinstellung",
             "command_topic": f"{base}/abgleich/{rid}/voreinstellung/set",
-            "min": 1, "max": 7, "step": 0.5, "mode": "box", "icon": "mdi:knob",
+            "min": 1, "max": 8, "step": 0.5, "mode": "box", "icon": "mdi:knob",
             "availability_topic": avail, "device": DEVICE}))
     if offset_enabled:
         def switch(uid, name, topic, icon):
@@ -745,7 +745,7 @@ class Service:
         if rid not in {r["id"] for r in self.rooms}:
             return
         val = _num(msg.payload.decode(errors="replace").strip())
-        if val is None or not 1 <= val <= 7:
+        if val is None or not 1 <= val <= 8:
             return
         st = self.state.setdefault(rid, {})
         if st.get("stufe") == val:
@@ -1043,7 +1043,7 @@ def self_test() -> int:
     cold = {**good, "abweichung": -1.0, "unter_soll": 60, "ventil_mittel": 100}
     assert decide_offset(cold, 1.0, 0, {}, **kw)[:2] == ("-", 0.5)          # take step back
     assert decide_offset(cold, 0, 0, {}, ring=4, **kw)[0] == "Ring +"      # valve open: ring up
-    assert decide_offset(cold, 0, 0, {}, ring=7, **kw)[0] == "halten"      # ring maxed: curve/pump
+    assert decide_offset(cold, 0, 0, {}, ring=8, **kw)[0] == "halten"      # ring maxed: curve/pump
     cold_s = [{"t": t0 + i * 300, "temp": 19.0, "target": 21.0} for i in range(30)]
     assert emergency_room(cold_s, 1.0, 0.0, {}) and not emergency_room(cold_s, 0.0, 0.0, {})
     assert not emergency_room(cold_s[:10], 1.0, 0.0, {})
