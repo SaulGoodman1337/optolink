@@ -82,7 +82,7 @@ CONFIG_FILE = os.environ.get("OPTOLINK_HEIZKURVE_CONFIG", "/etc/optolink/heizkur
 STATE_DIR = os.environ.get("OPTOLINK_HEIZKURVE_STATE_DIR", "/var/lib/optolink-heizkurve")
 TOKEN_FILE = "/etc/optolink/ha-token"
 APP_DIR = "/opt/optolink"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 P = "vitodens_200_wb2a_"
 DEFAULT_ENTITIES = {
@@ -117,12 +117,18 @@ DEFAULTS = {
     "block_min_hours": 3,
     "block_skip_hours": 2,
     "ha_url": None,
+    # Taktrisiko-Prognose des Pumpenwächters (Attribut risiko_soll); bewusst nicht in "entities",
+    # damit die großen Attribute nicht in die Historienabfrage geraten.
+    "takt_entity": f"sensor.{P}pumpensteuerung_takt_zustand",
     "auto": {
         "niveau_min": -5, "niveau_max": 10,
         "neigung_min": 0.5, "neigung_max": 1.6,
         "niveau_uhrzeit": "04:30", "neigung_wochentag": 6,
         "max_niveau_schritt": 1, "neigung_schritt": 0.1,
         "min_konfidenz": "mittel",
+        # Niveau nur senken, wenn der Pumpenwächter für das neue Vorlaufsoll höchstens diesen Anteil
+        # Kurzbrände (< 2 min) erwartet; ohne Takt-Daten gilt keine Sperre.
+        "max_takt_risiko": 0.4,
     },
 }
 KONFIDENZ = {"keine": 0, "gering": 1, "mittel": 2, "gut": 3}
@@ -568,6 +574,43 @@ def gas_prognose(rows: list[dict], sig: dict | None, hours: int = 24) -> float |
 # --------------------------------------------------------------------------- #
 # Automatik (Entscheidung rein, Ausführung im Dienst)
 # --------------------------------------------------------------------------- #
+# Taktrisiko (Pumpenwächter openv/pump_guard/takt -> risiko_soll)
+# --------------------------------------------------------------------------- #
+def takt_tabelle(attrs: dict | None) -> list[dict]:
+    """Sortierte Stützpunkte [{soll, p_kurz, starts_h}] aus den Attributen des Takt-Sensors."""
+    out = []
+    for e in (attrs or {}).get("risiko_soll") or []:
+        try:
+            out.append({"soll": float(e["soll"]), "p_kurz": float(e["p_kurz"]),
+                        "starts_h": float(e.get("starts_h") or 0.0)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return sorted(out, key=lambda e: e["soll"])
+
+
+def takt_risiko(tab: list[dict], soll: float | None) -> dict | None:
+    """Linear interpoliertes Taktrisiko für ein Vorlaufsoll; außerhalb der Stützpunkte Randwert."""
+    if not tab or soll is None:
+        return None
+    if soll <= tab[0]["soll"] or len(tab) == 1:
+        e = tab[0] if soll <= tab[0]["soll"] else tab[-1]
+        return {"p_kurz": e["p_kurz"], "starts_h": e["starts_h"], "rand": soll < tab[0]["soll"] - 0.5}
+    if soll >= tab[-1]["soll"]:
+        e = tab[-1]
+        return {"p_kurz": e["p_kurz"], "starts_h": e["starts_h"], "rand": soll > e["soll"] + 0.5}
+    for a, b in zip(tab, tab[1:]):
+        if a["soll"] <= soll <= b["soll"]:
+            f = (soll - a["soll"]) / ((b["soll"] - a["soll"]) or 1.0)
+            return {"p_kurz": a["p_kurz"] + f * (b["p_kurz"] - a["p_kurz"]),
+                    "starts_h": a["starts_h"] + f * (b["starts_h"] - a["starts_h"]), "rand": False}
+    return None
+
+
+def takt_soll_jetzt(attrs: dict | None) -> float | None:
+    return _num(((attrs or {}).get("kontext") or {}).get("soll"))
+
+
+# --------------------------------------------------------------------------- #
 def parse_hhmm(text: str) -> int:
     hh, mm = str(text).split(":")
     return int(hh) * 60 + int(mm)
@@ -575,7 +618,8 @@ def parse_hhmm(text: str) -> int:
 
 def decide_auto(*, now_local: dt.datetime, state: dict, acfg: dict, konf: str,
                 neigung: float | None, niveau: float | None, opt: dict | None,
-                niv_rec: dict | None, blockers: list[str]) -> tuple[str, float] | None | str:
+                niv_rec: dict | None, blockers: list[str],
+                takt=None) -> tuple[str, float] | None | str:
     """Gibt ("niveau"|"neigung", Wert), einen Grund-Text (warten) oder None zurück."""
     if blockers:
         return "gesperrt: " + ", ".join(blockers)
@@ -600,6 +644,12 @@ def decide_auto(*, now_local: dt.datetime, state: dict, acfg: dict, konf: str,
         if abs(diff) >= 1:
             st = int(acfg["max_niveau_schritt"])
             new = int(clamp(niveau + max(-st, min(st, diff)), int(acfg["niveau_min"]), int(acfg["niveau_max"])))
+            if new < int(niveau) and takt is not None:
+                # takt(delta_vl) -> {"p_kurz": ...} oder None (keine Daten = keine Sperre)
+                r = takt(new - niveau)
+                lim = float(acfg.get("max_takt_risiko", 0.4))
+                if r is not None and r["p_kurz"] > lim:
+                    return f"Taktrisiko {r['p_kurz'] * 100:.0f} % > {lim * 100:.0f} %, Niveau bleibt"
             if new != int(niveau):
                 return ("niveau", float(new))
         return "Niveau passt"
@@ -887,6 +937,11 @@ SENSORS = [
     ("ta_spanne", "Außentemperatur-Spanne der Daten", {"unit_of_measurement": "K", "icon": "mdi:arrow-expand-horizontal"}),
     ("rmse", "Modellfehler", {"unit_of_measurement": "K", "icon": "mdi:sigma"}),
     ("schreibzugriffe", "Schreibzugriffe D3/D4", {"icon": "mdi:chip", "state_class": "total_increasing"}),
+    ("takt_risiko_jetzt", "Taktrisiko jetzt (Kurzbrände)", {"unit_of_measurement": "%", "icon": "mdi:sine-wave"}),
+    ("takt_risiko_empfehlung", "Taktrisiko mit Empfehlung", {"unit_of_measurement": "%", "icon": "mdi:sine-wave"}),
+    ("takt_risiko_tag", "Taktrisiko nächste Tagphase", {"unit_of_measurement": "%", "icon": "mdi:sine-wave"}),
+    ("takt_starts_jetzt", "Brennerstarts jetzt", {"unit_of_measurement": "1/h", "icon": "mdi:fire-circle"}),
+    ("takt_starts_empfehlung", "Brennerstarts mit Empfehlung", {"unit_of_measurement": "1/h", "icon": "mdi:fire-circle"}),
     ("letzte_aktion", "Letzte Aktion", {"icon": "mdi:history"}),
     ("automatik_info", "Automatik", {"icon": "mdi:robot-outline"}),
 ]
@@ -940,6 +995,8 @@ def load_config(path: str = CONFIG_FILE) -> dict:
     for key in ("neigung_min", "neigung_max"):
         if not 0.2 <= float(cfg["auto"][key]) <= 3.5:
             raise ValueError(f"auto.{key} außerhalb 0.2..3.5")
+    if not 0.0 < float(cfg["auto"]["max_takt_risiko"]) <= 1.0:
+        raise ValueError("auto.max_takt_risiko außerhalb 0..1")
     if cfg["auto"]["min_konfidenz"] not in KONFIDENZ:
         raise ValueError("auto.min_konfidenz muss gering/mittel/gut sein")
     return cfg
@@ -987,6 +1044,7 @@ class Service:
         self.archive_file = os.path.join(STATE_DIR, "archiv.json")
         self.state = self._load(self.state_file, {})
         self.archive = self._load(self.archive_file, [])
+        self.takt_tab, self.takt_soll = [], None
         self.wake = threading.Event()
         self.base = "openv"
         self.client = None
@@ -1099,6 +1157,7 @@ class Service:
         cur = self.current()
         self.cfg["_c5"], self.cfg["_c6"] = cur["c5"], cur["c6"]
         res = analyse(self.archive, self.cfg, cur)
+        self.read_takt()
         try:
             fc_raw = self.ha.forecast(self.cfg["weather"])
         except Exception as exc:  # Wetterdienst kurz weg: ohne Prognose weiter
@@ -1136,6 +1195,26 @@ class Service:
         print(f"Auswertung: {added} neue Stunden, {state['status']} / {state['begruendung']}", flush=True)
         return state
 
+    def read_takt(self):
+        """Taktrisiko-Tabelle des Pumpenwächters; fehlt sie, bleibt alles ohne Takt-Nebenbedingung."""
+        self.takt_tab, self.takt_soll = [], None
+        eid = self.cfg.get("takt_entity")
+        if not eid:
+            return
+        try:
+            st = self.ha.state(eid)
+        except Exception as exc:
+            print(f"Takt-Sensor nicht lesbar: {exc}", flush=True)
+            return
+        attrs = (st or {}).get("attributes") or {}
+        self.takt_tab, self.takt_soll = takt_tabelle(attrs), takt_soll_jetzt(attrs)
+
+    def takt_fn(self, delta_vl: float) -> dict | None:
+        if not self.takt_tab or self.takt_soll is None:
+            return None
+        lo, hi = self.cfg.get("_c5"), self.cfg.get("_c6")
+        return takt_risiko(self.takt_tab, clamp(self.takt_soll + delta_vl, lo, hi))
+
     def compose(self, res: dict, cur: dict, rows: list[dict], rec: dict | None, now: float) -> dict:
         model, opt, konf = res.get("modell"), res.get("optimum"), res["konfidenz"]
         n, niv = cur["neigung"], cur["niveau"]
@@ -1170,6 +1249,24 @@ class Service:
         if rec:
             s["niveau_tag"] = rec["niveau"]
             s["niveau_tag_delta"] = _r(rec["delta"])
+        # Taktrisiko: jetzt, mit Empfehlung, mit Niveau der nächsten Tagphase
+        t_now = self.takt_fn(0.0)
+        t_opt = t_tag = None
+        if t_now:
+            s["takt_risiko_jetzt"] = _r(t_now["p_kurz"] * 100, 0)
+            s["takt_starts_jetzt"] = _r(t_now["starts_h"], 1)
+            if opt and n is not None and niv is not None and cur.get("tad") is not None:
+                rs = cur.get("target") or 21.0
+                d_opt = (viessmann_vl(cur["tad"], rs, opt["neigung"], opt["niveau"])
+                         - viessmann_vl(cur["tad"], rs, n, niv))
+                t_opt = self.takt_fn(d_opt)
+            if rec and niv is not None:
+                t_tag = self.takt_fn(rec["niveau"] - niv)
+            if t_opt:
+                s["takt_risiko_empfehlung"] = _r(t_opt["p_kurz"] * 100, 0)
+                s["takt_starts_empfehlung"] = _r(t_opt["starts_h"], 1)
+            if t_tag:
+                s["takt_risiko_tag"] = _r(t_tag["p_kurz"] * 100, 0)
         # Status / Begründung (kurz, HA-Zustände max. 255 Zeichen)
         if konf == "keine":
             s["status"] = "Daten sammeln"
@@ -1184,6 +1281,8 @@ class Service:
             txt = f"Bedarf aus {len(pts)} Blöcken, Ta-Spanne {span:.1f} K, Fehler {model['rmse']:.1f} K"
             if rec:
                 txt += f"; nächste Tagphase {rec['delta']:+.1f} K -> Niveau {rec['niveau']:+d}"
+            if t_opt and t_now:
+                txt += f"; Taktrisiko {t_now['p_kurz'] * 100:.0f} -> {t_opt['p_kurz'] * 100:.0f} %"
             s["begruendung"] = txt[:250]
         else:
             s["status"] = "unvollständig"
@@ -1245,7 +1344,7 @@ class Service:
             blockers.append("D3/D4 unbekannt")
         d = decide_auto(now_local=local, state=self.state, acfg=acfg, konf=res["konfidenz"],
                         neigung=cur["neigung"], niveau=cur["niveau"], opt=res.get("optimum"),
-                        niv_rec=rec, blockers=blockers)
+                        niv_rec=rec, blockers=blockers, takt=self.takt_fn)
         if isinstance(d, tuple):
             key, value = d
             old = cur[key]

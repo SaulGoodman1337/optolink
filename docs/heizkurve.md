@@ -77,6 +77,9 @@ Erst einschalten, wenn der Vorschlag ein paar Tage plausibel war. Dann:
   nur bei Konfidenz `gut`, innerhalb `neigung_min`…`neigung_max` (0,5…1,6).
 * Nur bei Konfidenz ≥ `min_konfidenz` (`mittel`), nicht bei angeheiztem Kamin, nur in
   einer Heiz-Betriebsart.
+* **Taktrisiko**: Das Niveau wird nicht gesenkt, wenn der Pumpenwächter für das neue
+  Vorlaufsoll mehr als `max_takt_risiko` (0,4 = 40 %) Kurzbrände < 2 min erwartet
+  (siehe unten). Anheben ist nie gesperrt; ohne Takt-Daten gilt keine Sperre.
 * Schreibweg: `/set`-Topic des Splitters (`heizkreis_m1_heizkennlinie_niveau_d4/set`,
   `…_neigung_d3/set`), Rücklesen über die HA-Number-Entität; ohne Bestätigung nach
   2 min wird die Automatik abgeschaltet.
@@ -88,6 +91,25 @@ Raumregelung (0x2321, Morgenboost, Nachtabschaltung 0x2323) und Pumpensteuerung 
 unverändert weiter. Eine bessere Kennlinie heißt: die Raumregelung muss tagsüber weniger
 korrigieren, die Thermostatventile stehen weiter offen, die Vorlauftemperatur ist so
 niedrig wie möglich.
+
+## Taktrisiko (Pumpenwächter)
+
+Ein tieferes Vorlaufsoll spart Gas, kann bei wenig Last aber Kurzbrände erhöhen (der
+Brenner liefert auch auf kleinster Stufe mehr, als die Heizkörper abnehmen). Der
+Pumpenwächter veröffentlicht dazu in `openv/pump_guard/takt` (in HA Attribute von
+`sensor.vitodens_200_wb2a_pumpensteuerung_takt_zustand`, einstellbar als `takt_entity`)
+die Liste `risiko_soll`: für Vorlaufsoll −4/−2/0/+2/+4 K die erwartete Startzahl je
+Stunde und den Anteil Kurzbrände `p_kurz` im aktuellen Kontext (Außentemperatur,
+Ventilöffnung, Nachlauf). Der Assistent interpoliert darin linear (außerhalb: Randwert)
+und zeigt
+
+* `takt_risiko_jetzt` / `takt_starts_jetzt`: heutiges Vorlaufsoll,
+* `takt_risiko_empfehlung` / `takt_starts_empfehlung`: Vorlaufsoll mit der empfohlenen
+  Neigung/Niveau bei der aktuellen gedämpften Außentemperatur,
+* `takt_risiko_tag`: mit dem Niveau der nächsten Tagphase.
+
+Die Kennlinien-Empfehlung selbst bleibt rein bedarfsgeführt; das Taktrisiko ist eine
+Nebenbedingung für die Automatik und ein Hinweis für die Entscheidung von Hand.
 
 ## Einrichtung
 
@@ -124,7 +146,7 @@ Verläufe). Braucht `custom:button-card`.
 `vl_prognose_6h|12h|24h`, `bedarf_prognose_24h`, `ta_min_24h`, `ta_max_24h`, `ta_haus`,
 `heizgrenze`, `hauszeitkonstante`, `kessel_daempfung`, `auskuehlung`, `gas_prognose_24h`,
 `prognosefehler`, `punkte`, `ta_spanne`, `rmse`, `schreibzugriffe`, `letzte_aktion`,
-`automatik_info`, `kurve` (Attribute `tabelle`, `punkte`), `prognose` (Attribut `stunden`);
+`automatik_info`, `takt_risiko_jetzt|empfehlung|tag`, `takt_starts_jetzt|empfehlung`, `kurve` (Attribute `tabelle`, `punkte`), `prognose` (Attribut `stunden`);
 `switch.heizkurve_automatik`, `button.heizkurve_wiederherstellen`.
 
 ## Grenzen

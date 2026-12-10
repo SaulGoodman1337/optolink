@@ -140,6 +140,54 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(hk.day_hours(hours), set(range(6, 20)))
 
 
+TAKT_ATTRS = {"kontext": {"soll": 39.2, "ventile": 40.4, "aussen": 8.2},
+              "risiko_soll": [{"p_kurz": 0.504, "soll": 35.2, "starts_h": 4.56},
+                              {"p_kurz": 0.37, "soll": 37.2, "starts_h": 3.69},
+                              {"p_kurz": 0.254, "soll": 39.2, "starts_h": 2.98},
+                              {"p_kurz": 0.165, "soll": 41.2, "starts_h": 2.41},
+                              {"p_kurz": 0.103, "soll": 43.2, "starts_h": 1.95}]}
+
+
+class TaktTest(unittest.TestCase):
+    """Taktrisiko aus dem Pumpenwächter (Live-Format vom 10.12.2026)."""
+
+    def setUp(self):
+        self.tab = hk.takt_tabelle(TAKT_ATTRS)
+        self.soll = hk.takt_soll_jetzt(TAKT_ATTRS)
+
+    def fn(self, d):
+        return hk.takt_risiko(self.tab, self.soll + d)
+
+    def test_interpolation(self):
+        self.assertAlmostEqual(self.fn(0)["p_kurz"], 0.254)
+        self.assertAlmostEqual(self.fn(-1)["p_kurz"], (0.254 + 0.37) / 2)
+        self.assertAlmostEqual(self.fn(-6)["p_kurz"], 0.504)  # Randwert
+        self.assertTrue(self.fn(-6)["rand"])
+
+    def test_missing_data(self):
+        self.assertEqual(hk.takt_tabelle({}), [])
+        self.assertIsNone(hk.takt_risiko([], 39.0))
+        self.assertIsNone(hk.takt_soll_jetzt({"kontext": {}}))
+
+    def test_auto_blocks_lowering_when_risky(self):
+        acfg = {**hk.DEFAULTS["auto"], "max_takt_risiko": 0.3}
+        at5 = dt.datetime(2026, 12, 10, 5, 0)
+        d = hk.decide_auto(now_local=at5, state={}, acfg=acfg, konf="gut", neigung=0.8, niveau=3,
+                           opt=None, niv_rec={"niveau": -1}, blockers=[], takt=self.fn)
+        self.assertTrue(str(d).startswith("Taktrisiko"), d)  # -1 K -> 31 % > 30 %
+        acfg["max_takt_risiko"] = 0.4
+        d = hk.decide_auto(now_local=at5, state={}, acfg=acfg, konf="gut", neigung=0.8, niveau=3,
+                           opt=None, niv_rec={"niveau": -1}, blockers=[], takt=self.fn)
+        self.assertEqual(d, ("niveau", 2.0))
+        # Anheben ist nie gesperrt, fehlende Takt-Daten sperren nicht
+        d = hk.decide_auto(now_local=at5, state={}, acfg={**acfg, "max_takt_risiko": 0.1}, konf="gut",
+                           neigung=0.8, niveau=3, opt=None, niv_rec={"niveau": 6}, blockers=[], takt=self.fn)
+        self.assertEqual(d, ("niveau", 4.0))
+        d = hk.decide_auto(now_local=at5, state={}, acfg=acfg, konf="gut", neigung=0.8, niveau=3,
+                           opt=None, niv_rec={"niveau": -1}, blockers=[], takt=lambda _d: None)
+        self.assertEqual(d, ("niveau", 2.0))
+
+
 class ConfigTest(unittest.TestCase):
     def test_example_config_loads(self):
         p = Path(__file__).resolve().parents[1] / "config" / "optolink-splitter" / "heizkurve.example.json"

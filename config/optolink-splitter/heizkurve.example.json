@@ -12,6 +12,7 @@
     "neigung_wochentag": 6,
     "max_niveau_schritt": 1,
     "neigung_schritt": 0.1,
-    "min_konfidenz": "mittel"
+    "min_konfidenz": "mittel",
+    "max_takt_risiko": 0.4
   }
 }
