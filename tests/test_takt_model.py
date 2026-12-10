@@ -136,7 +136,7 @@ class LernerTest(unittest.TestCase):
         L.heiz_start(0.0)
         L.heiz_aus(300.0, 300.0, CTX, 35, True)
         self.assertEqual(L.aktion, (35, True))
-        self.assertEqual(len(L.tabelle), len(tm.STUFEN) * 2)
+        self.assertEqual(len(L.tabelle), len(L.aktionen()))
 
     def test_controller_finds_best_level_per_context(self):
         """Warm context: high pause level lengthens the cycle; cold: low level is best."""
@@ -152,6 +152,7 @@ class LernerTest(unittest.TestCase):
 
         L = tm.TaktLerner()
         L.aktiv = True
+        L.stufe_max = 100
         ctx_fn = lambda i: dict(CTX, aussen=8.0 if (i // 20) % 2 else 1.0)
         simulate(L, env, 600, ctx_fn, rnd)
         self.assertGreater(L.gelernt, 590)
@@ -161,6 +162,22 @@ class LernerTest(unittest.TestCase):
         self.assertEqual(L.empfehlung()["stufe"], 20)
         tried = {L.modell.prognose(CTX, s, False)["stufe"] for s in tm.STUFEN}
         self.assertEqual(tried, set(tm.STUFEN))
+
+    def test_small_gain_keeps_normal_level(self):
+        """A higher pause level that lengthens the cycle by only ~8 % must not win (10.12.)."""
+        rnd = random.Random(5)
+
+        def env(ctx, stufe, vb, rnd):
+            per = 900 * (1 + 0.08 * (stufe - 20) / 80) * math.exp(rnd.gauss(0, 0.05))
+            return per * 0.7, per * 0.3
+
+        L = tm.TaktLerner()
+        L.aktiv = True
+        L.stufe_max = 100
+        simulate(L, env, 300, lambda i: dict(CTX), rnd)
+        L.heiz_aus(1e9, 300, dict(CTX), 20, False)
+        self.assertEqual(L.empfehlung()["stufe"], 20)
+        self.assertEqual(tm.TaktLerner().stufe_max, 60)
 
     def test_limits_restrict_actions(self):
         L = tm.TaktLerner()
@@ -280,7 +297,7 @@ class GuardIntegrationTest(unittest.TestCase):
         self.assertIn(("openv/pump_guard/takt_aktiv/state", "ON", True), published)
         g._on_message(client, None, msg("takt_min/set", "40"))
         g._on_message(client, None, msg("takt_max/set", "200"))      # out of range
-        self.assertEqual((g.logic.takt.stufe_min, g.logic.takt.stufe_max), (40, 100))
+        self.assertEqual((g.logic.takt.stufe_min, g.logic.takt.stufe_max), (40, 60))
         g._on_message(client, None, msg("takt_schwelle/set", "5"))
         self.assertEqual(g.logic.takt.erkennung.takt_starts, 5)
         g._on_message(client, None, msg("ventile/set", "37.25"))

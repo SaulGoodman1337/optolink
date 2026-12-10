@@ -63,11 +63,14 @@ Bei jeder Heizungs-Flamme-aus wählt der Wächter für die kommende Pause eine
 Aktion (Pausen-Stufe 20/40/60/80/100 % innerhalb `takt_min`..`takt_max`,
 Vorboost an/aus):
 
-score = Prognose ln(Zyklusdauer) + α · σ · √(φᵀPφ) − 0,02 · (Stufe − 20) / 80
+score = Prognose ln(Zyklusdauer) + α · σ · √(φᵀPφ) − 0,15 · (Stufe − 20) / 80
 
 Der Unsicherheitsbonus (UCB, α = 1) sorgt dafür, dass wenig erprobte Stufen
-ausprobiert werden; der kleine Energieterm bevorzugt bei Gleichstand die
-niedrigere Stufe. Die Aktion gilt nur im Zustand ABGESENKT (Pause nach dem
+ausprobiert werden. Der Energieterm verlangt, dass sich eine höhere Stufe
+lohnt: 100 % muss den Zyklus um etwa 16 % verlängern, 60 % um etwa 8 %.
+Standard-Obergrenze `takt_max` = 60 %. Hintergrund: Am 10.12.2026 stand die
+Grenze auf 100 % mit Energieterm 0,02; der Regler wählte ab Mittag fast in
+jeder Pause 100 %, die Pumpe lief dadurch praktisch dauerhaft auf 100 %. Die Aktion gilt nur im Zustand ABGESENKT (Pause nach dem
 Nachlauf). Alle Sicherheitsregeln des Wächters bleiben unverändert: Boost bei
 Flamme, Startsequenz, Warmwasser, Ventil, Nachlauf, Extern; Wertänderungen nur
 direkt nach einem sichtbaren Firmware-Reload (1.8.0); Rückfall auf 100 % bei

@@ -39,6 +39,7 @@ KURZ_S = 120.0              # a heating burn shorter than this is a "short burn"
 PAUSE_MAX_S = 3 * 3600.0    # longer pauses (night shutdown, summer) are not cycles
 BURN_MAX_S = 6 * 3600.0
 STUFEN = (20, 40, 60, 80, 100)   # candidate pause pump levels (%)
+ENERGIE = 0.15                   # score penalty (ln period) for 20 -> 100 % pause level
 CTX_STALE_S = 1800.0
 SIGMA_PRIOR_W = 5.0        # valve context older than this counts as unknown
 
@@ -212,7 +213,7 @@ class TaktModell:
                 "p_kurz": round(self.kurz.prob(x), 3),
                 "unsicherheit": round(math.sqrt(self.periode.sigma2()) * self.periode.spread(x), 3)}
 
-    def waehle(self, ctx, aktionen, alpha=1.0, energie=0.02):
+    def waehle(self, ctx, aktionen, alpha=1.0, energie=ENERGIE):
         """Upper-confidence choice among (stufe, vorboost) actions.
 
         score = predicted ln(period) + alpha * sigma * sqrt(phi' P phi)
@@ -291,9 +292,13 @@ class TaktLerner:
         self.modell = TaktModell()
         self.erkennung = TaktErkennung()
         self.aktiv = False            # controller on: the action replaces low/vorboost
-        self.stufe_min, self.stufe_max = STUFEN[0], STUFEN[-1]
+        # 10.12.2026: with 20..100 and a tiny energy term the controller sat at
+        # 100 % in nearly every pause (the pump then ran at 100 % all evening).
+        # Default ceiling 60 %, and a higher level must pay for itself: 100 %
+        # needs a ~16 % longer cycle than 20 % (ln 1.16 = 0.15), 60 % about 8 %.
+        self.stufe_min, self.stufe_max = STUFEN[0], 60
         self.alpha = 1.0
-        self.energie = 0.02
+        self.energie = ENERGIE
         self.aktion = None            # (stufe, vorboost) for the running pause
         self.tabelle = []             # last predictions per action (HA attribute)
         self.ctx = {}                 # context of the last choice
