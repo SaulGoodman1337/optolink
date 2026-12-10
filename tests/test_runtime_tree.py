@@ -63,7 +63,7 @@ class RuntimeTreeTest(unittest.TestCase):
             self.assertEqual(changed, [], "runtime/ ist nicht vollständig gepatcht")
 
     def test_modules_match_config_sources(self):
-        for name in ("pump_guard.py", "fan_p06.py"):
+        for name in ("pump_guard.py", "fan_p06.py", "takt_model.py"):
             self.assertTrue(filecmp.cmp(RUNTIME / name, REPO / "config" / "optolink-splitter" / name, shallow=False),
                             f"runtime/{name} weicht von config/optolink-splitter/{name} ab")
 

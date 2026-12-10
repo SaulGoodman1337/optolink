@@ -2,10 +2,12 @@
 import importlib.util
 import logging
 from pathlib import Path
+import sys
 import types
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "config/optolink-splitter"))   # takt_model next to pump_guard
 
 
 def _load(name, path):
@@ -33,6 +35,7 @@ class FakeBoiler:
         self.ww, self.valve, self.fault, self.e7 = 0, 1, 0, 100
         self.kessel, self.soll = 36.0, 36.5
         self.abgas = 34.0
+        self.aussen = 4.0
         self.rkr = bytearray(17)
         self.rkr[14] = 0x43               # Regelbetrieb / restart released (bit0 = 1)
         self.ram = bytearray(32)
@@ -72,6 +75,7 @@ class FakeBoiler:
             (0x01, 0x0A10): bytes([self.valve]), (0x01, 0x5738): bytes([self.fault]),
             (0x01, 0x0810): int(round(self.kessel * 10)).to_bytes(2, "little", signed=True),
             (0x01, 0x0816): int(round(self.abgas * 10)).to_bytes(2, "little", signed=True),
+            (0x01, 0x0800): int(round(self.aussen * 10)).to_bytes(2, "little", signed=True),
             (0x01, 0x555A): int(round(self.soll * 10)).to_bytes(2, "little", signed=True),
             (0x01, 0x55E0): bytes(self.rkr),
             # live finding: 0x27E7 reads the active RAM copy, not the coded value
