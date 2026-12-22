@@ -545,6 +545,17 @@ ON|OFF, `vorboost/set` 0–10 K, jeweils retained `…/state`; `status` (JSON),
 „Vorboost aktiv“, Zahlen „Normaldrehzahl“, „Nachlauf“, „Vorboost“, Sensoren
 Zustand/Grund/RAM-E7/Korrekturen/Kessel unter Soll/Startschwelle.
 
+**Lokale Speicherung (2.1.0):** Der Wächter schreibt jede angenommene Einstellung nach
+`/var/lib/optolink-pump-guard/state.json` und das Lernmodell nach
+`/var/lib/optolink-pump-guard/takt_modell.json`. Beim Start lädt er zuerst die Dateien; ein
+Wert aus der Datei gilt vor einer retained-Nachricht und wird wieder als retained `state`
+veröffentlicht. Hintergrund: Am 20.12.2026 verlor der MQTT-Broker die retained-Nachrichten,
+der Wächter startete mit Vorgabewerten (ausgeschaltet, Pumpe 26 h auf 100 %), das Modell mit
+658 Zyklen war weg. Voraussetzung ist das Verzeichnis, schreibbar für den Dienstbenutzer:
+`install -d -o optolink -g optolink -m 0750 /var/lib/optolink-pump-guard`. Ohne das
+Verzeichnis verhält sich der Wächter wie 2.0.0. Modell neu einspielen (`optolink-takt-seed`):
+Splitter stoppen, `takt_modell.json` löschen, Modell einspielen, Splitter starten.
+
 **Lernende Takterkennung (2.0.0, `takt_model.py`):** misst jeden Heizzyklus
 (Flamme aus bis zur nächsten Flamme aus) und lernt online, wie lange ein Zyklus
 bei Kessel-Soll, mittlerer Thermostat-Ventilöffnung (HA-Automation aus

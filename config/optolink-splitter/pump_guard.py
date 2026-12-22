@@ -97,10 +97,21 @@ the block. Never writes anything else, never while the guard is off. The 1.8.0
 reload watchdog ("Reload ausgeblieben") never triggers a coding write by itself;
 only a drift it proves ("E7/E6 codiert X") does.
   heilung_aktiv/set ON|OFF, status JSON `heilungen`, `heilung_letzte`
+
+Local persistence (2.1.0): until 2.0.0 the settings and the learnt model lived only as
+retained MQTT messages. On 20.12.2026 the broker lost them; the guard restarted with its
+defaults (switched off, pump at 100 % for 26 h) and the model of 658 cycles was gone.
+Since 2.1.0 every accepted setting is also written to STATE_DIR/state.json and the
+model to STATE_DIR/takt_modell.json (atomic replace). At start the files are loaded
+first; a value known from the file wins over a retained state message and is published
+again as retained state, so the broker heals itself. Settings the file does not know yet
+are still restored from the broker (and then stored). Persistence is only active when
+the directory exists and is writable; any file error is logged and never stops the guard.
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 
@@ -109,7 +120,9 @@ try:  # 2.0.0: learning cycle detection; the guard works without it
 except Exception:  # pragma: no cover - missing/broken module only disables learning
     takt_model = None
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
+
+STATE_DIR_DEFAULT = "/var/lib/optolink-pump-guard"   # settings.pump_guard_state_dir overrides
 
 RAM_E6_ADDR, RAM_E7_ADDR = 0x20A4, 0x20A5      # RAM copies of E6 (max) and E7 (min)
 # 1.6.0: read only these 2 bytes (was a 32-byte block from 0x20A0): the telegram is
@@ -621,6 +634,9 @@ class PumpGuard:
         self.takt_loaded = False       # retained model restored (or nothing to restore)
         self.lock = threading.Lock()
         self.client = None
+        self.state_dir = getattr(settings, "pump_guard_state_dir", STATE_DIR_DEFAULT)
+        self.saved = {}                # name -> state text known from the local file
+        self._load_files()
         if mqtt_factory is None and getattr(settings, "mqtt_broker", None):
             mqtt_factory = self._paho_client
         if mqtt_factory is not None:
@@ -630,6 +646,65 @@ class PumpGuard:
                 self.log.warning(f"pump_guard: MQTT setup failed: {exc}")
         self.log.info(f"pump_guard {VERSION}: {'aktiv (P300)' if self.active else 'inaktiv (VS1)'}"
                       f"{'' if self.logic.takt is not None else ', Takt-Lernen nicht verfügbar'}")
+
+    # ---- local persistence (2.1.0) -------------------------------------
+    def _file(self, name):
+        """Path below the state directory, or None while persistence is not available."""
+        d = self.state_dir
+        if not d or not os.path.isdir(d):
+            return None
+        return os.path.join(d, name)
+
+    @staticmethod
+    def _write_json(path, obj, sync):
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, separators=(",", ":"), sort_keys=True)
+            if sync:
+                f.flush()
+                os.fsync(f.fileno())
+        os.replace(tmp, path)
+
+    def _load_files(self):
+        """Settings and model from disk (before MQTT). Invalid entries are skipped."""
+        path = self._file("state.json")
+        if path and os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    stored = json.load(f).get("params", {})
+                for name, text in stored.items():
+                    param = PARAMS.get(name)
+                    if param is None or (name in TAKT_PARAMS and self.logic.takt is None):
+                        continue
+                    try:
+                        parsed = param.parse(str(text))
+                    except (TypeError, ValueError):
+                        parsed = None
+                    if parsed is None:
+                        continue
+                    self._set_attr(param.attr, parsed[0])
+                    self.saved[name] = parsed[1]
+                self.log.info(f"pump_guard: Einstellungen aus Datei geladen ({len(self.saved)} Werte)")
+            except Exception as exc:
+                self.log.warning(f"pump_guard: Einstellungsdatei nicht geladen: {exc}")
+        path = self._file("takt_modell.json")
+        if path and os.path.exists(path) and self.logic.takt is not None:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    self.logic.takt.load(json.load(f))
+                self.log.info(f"pump_guard: Taktmodell aus Datei geladen ({self.logic.takt.gelernt} Zyklen)")
+            except Exception as exc:
+                self.log.warning(f"pump_guard: Taktmodell-Datei nicht geladen: {exc}")
+
+    def _save_param(self, name, out):
+        self.saved[name] = out
+        path = self._file("state.json")
+        if path is None:
+            return
+        try:
+            self._write_json(path, {"version": 1, "params": self.saved}, sync=True)
+        except Exception as exc:
+            self.log.warning(f"pump_guard: Einstellungen nicht gespeichert: {exc}")
 
     # ---- MQTT -----------------------------------------------------------
     def _paho_client(self):
@@ -680,6 +755,9 @@ class PumpGuard:
             subs += [(f"{self.base}/ventile/set", 0), (f"{self.base}/takt_modell", 0)]
         client.subscribe(subs)
         client.publish(f"{self.base}/protocol", "P300" if self.active else "VS1", retain=True)
+        if self._file("state.json"):
+            for name, out in list(self.saved.items()):   # heal a broker that lost its retained state
+                client.publish(f"{self.base}/{name}/state", out, retain=True)
         self.last_state = None  # republish status after (re)connect
         if not self.active:
             self._publish_status(AUS, "nur im P300-Betrieb", force=True)
@@ -714,6 +792,8 @@ class PumpGuard:
             param = PARAMS.get(name)
             if param is None or (name in TAKT_PARAMS and self.logic.takt is None):
                 return
+            if kind == "state" and name in self.saved and self._file("state.json"):
+                return  # 2.1.0: the local file is authoritative for values it knows
             parsed = param.parse(payload)
             if parsed is None:
                 return
@@ -724,6 +804,7 @@ class PumpGuard:
                 self._set_attr(param.attr, value)
             if kind == "set":
                 client.publish(f"{self.base}/{name}/state", out, retain=True)
+            self._save_param(name, out)
         except Exception as exc:
             self.log.warning(f"pump_guard: bad message {msg.topic}: {exc}")
 
@@ -864,8 +945,12 @@ class PumpGuard:
                 self.last_takt_save = now
                 with self.lock:
                     tk.dirty = False
-                    data = json.dumps(tk.to_dict(), separators=(",", ":"))
+                    modell = tk.to_dict()
+                    data = json.dumps(modell, separators=(",", ":"))
                 self.client.publish(f"{self.base}/takt_modell", data, retain=True)
+                path = self._file("takt_modell.json")
+                if path:
+                    self._write_json(path, modell, sync=False)
         except Exception as exc:
             self.log.warning(f"pump_guard: Takt-Status nicht gesendet: {exc}")
 
