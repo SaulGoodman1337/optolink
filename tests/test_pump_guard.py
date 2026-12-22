@@ -764,5 +764,114 @@ class PatchTest(unittest.TestCase):
         self.assertIn(patcher.SWITCH_REPLACEMENTS[2][1].strip("\n"), p300rt.SWITCH_REPLACEMENTS[2][2])
 
 
+class PersistenceTest(unittest.TestCase):
+    """2.1.0: settings and model survive a broker that lost its retained messages."""
+
+    class Client:
+        on_connect = None
+
+        def __init__(self):
+            self.published = []
+
+        def subscribe(self, topics):
+            self.topics = topics
+
+        def publish(self, topic, payload, retain=False):
+            self.published.append((topic, payload, retain))
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = self._tmp.name
+        self.addCleanup(self._tmp.cleanup)
+
+    def guard(self, state_dir=None):
+        client = self.Client()
+        settings = types.SimpleNamespace(vs1protocol=False, mqtt_topic="openv", mqtt_broker=None,
+                                         pump_guard_state_dir=self.dir if state_dir is None else state_dir)
+        g = pg.PumpGuard(settings, logging.getLogger("pg-test"), FakeBoiler().request, lambda: client)
+        return g, client
+
+    @staticmethod
+    def msg(topic, payload, retain=False):
+        return types.SimpleNamespace(topic="openv/pump_guard/" + topic, payload=payload.encode(), retain=retain)
+
+    def test_settings_survive_restart_without_broker_state(self):
+        g, client = self.guard()
+        self.assertFalse(g.logic.enabled)                       # default: off
+        for topic, payload in (("enabled/set", "ON"), ("low/set", "20"), ("e6_aktiv/set", "ON"),
+                               ("nachlauf/set", "1"), ("spreizung_aktiv/set", "ON"), ("kurve_min/set", "20")):
+            g._on_message(client, None, self.msg(topic, payload))
+        g2, client2 = self.guard()                              # restart, broker delivers nothing
+        self.assertTrue(g2.logic.enabled)
+        self.assertEqual(g2.logic.low, 20)
+        self.assertTrue(g2.logic.e6_aktiv)
+        self.assertEqual(g2.logic.nachlauf_s, 60.0)
+        self.assertTrue(g2.logic.spreizung_aktiv)
+        self.assertEqual(g2.logic.kurve_min, 20)
+        # the broker is healed: every stored value is published again as retained state
+        self.assertIn(("openv/pump_guard/low/state", "20", True), client2.published)
+        self.assertIn(("openv/pump_guard/enabled/state", "ON", True), client2.published)
+
+    def test_file_wins_over_retained_state_and_unknown_values_migrate(self):
+        g, client = self.guard()
+        g._on_message(client, None, self.msg("low/set", "25"))
+        g2, client2 = self.guard()
+        g2._on_message(client2, None, self.msg("low/state", "40", True))        # stale broker value
+        self.assertEqual(g2.logic.low, 25)
+        g2._on_message(client2, None, self.msg("kurve_min/state", "35", True))  # not in the file yet
+        self.assertEqual(g2.logic.kurve_min, 35)
+        g3, _ = self.guard()
+        self.assertEqual((g3.logic.low, g3.logic.kurve_min), (25, 35))
+
+    def test_broken_or_missing_file_keeps_defaults(self):
+        import os
+        with open(os.path.join(self.dir, "state.json"), "w") as f:
+            f.write("{kaputt")
+        with open(os.path.join(self.dir, "takt_modell.json"), "w") as f:
+            f.write("[]")
+        g, client = self.guard()
+        self.assertFalse(g.logic.enabled)
+        self.assertEqual(g.logic.low, pg.GuardLogic().low)
+        g._on_message(client, None, self.msg("low/set", "45"))                  # still usable
+        self.assertEqual(self.guard()[0].logic.low, 45)
+
+    def test_invalid_entries_are_skipped(self):
+        import json, os
+        with open(os.path.join(self.dir, "state.json"), "w") as f:
+            json.dump({"version": 1, "params": {"low": "5", "nachlauf": "abc", "unbekannt": "1", "kurve_min": "40"}}, f)
+        g, _ = self.guard()
+        self.assertEqual(g.logic.low, pg.GuardLogic().low)      # 5 is below the allowed range
+        self.assertEqual(g.logic.kurve_min, 40)
+        self.assertEqual(g.saved, {"kurve_min": "40"})
+
+    def test_no_directory_means_old_behaviour(self):
+        import os
+        missing = os.path.join(self.dir, "gibt-es-nicht")
+        g, client = self.guard(missing)
+        g._on_message(client, None, self.msg("low/set", "25"))
+        self.assertFalse(os.path.exists(missing))
+        g2, client2 = self.guard(missing)
+        self.assertEqual(g2.logic.low, pg.GuardLogic().low)
+        g2._on_message(client2, None, self.msg("low/state", "40", True))        # broker restores
+        self.assertEqual(g2.logic.low, 40)
+        g2._on_message(client2, None, self.msg("low/state", "45", True))        # and stays authoritative
+        self.assertEqual(g2.logic.low, 45)
+
+    @unittest.skipIf(pg.takt_model is None, "takt_model not available")
+    def test_model_file_roundtrip(self):
+        import os
+        g, client = self.guard()
+        g.logic.takt.gelernt = 7
+        g.logic.takt.dirty = True
+        g._publish_takt(1000.0)
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "takt_modell.json")))
+        g2, client2 = self.guard()
+        self.assertEqual(g2.logic.takt.gelernt, 7)
+        g2._on_message(client2, None, types.SimpleNamespace(
+            topic="openv/pump_guard/takt_modell", payload=b"", retain=True))
+        self.assertEqual(g2.logic.takt.gelernt, 7)              # empty broker topic changes nothing
+
+
 if __name__ == "__main__":
     unittest.main()
