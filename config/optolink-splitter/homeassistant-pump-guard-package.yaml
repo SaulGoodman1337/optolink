@@ -1,0 +1,32 @@
+# Home Assistant package for the pump guard's learning cycle detection
+# (pump_guard 2.0, takt_model.py).
+#
+# Publishes the mean opening of the radiator valves to the splitter every
+# 2 minutes. Used as context by the cycle model ("how much can the house take
+# right now"). Entities: everything labelled `optolink_ventil`; without that
+# label every sensor whose entity_id ends in `_ventil_offnungsgrad`
+# (Homematic thermostats). When the thermostats are replaced, label the new
+# valve sensors `optolink_ventil` and nothing else has to change.
+#
+# Unknown/unavailable sensors are ignored; with no valid sensor the payload is
+# `unknown` and the model uses a neutral value.
+automation:
+  - id: optolink_pumpensteuerung_ventile_publizieren
+    alias: "Pumpensteuerung: Ventilöffnung an Takterkennung senden"
+    description: >-
+      Mittlere Öffnung der Heizkörperventile alle 2 Minuten an den Optolink-Splitter
+      (openv/pump_guard/ventile/set). Kontext für die lernende Takterkennung.
+    mode: single
+    trigger:
+      - trigger: time_pattern
+        minutes: "/2"
+    action:
+      - action: mqtt.publish
+        data:
+          topic: openv/pump_guard/ventile/set
+          payload: >-
+            {% set lab = label_entities('optolink_ventil') | select('match', 'sensor\.') | list %}
+            {% set ids = lab if lab | count > 0 else
+               states.sensor | map(attribute='entity_id') | select('search', '_ventil_offnungsgrad$') | list %}
+            {% set v = ids | map('states') | select('is_number') | map('float') | list %}
+            {{ (v | sum / v | count) | round(1) if v | count > 0 else 'unknown' }}

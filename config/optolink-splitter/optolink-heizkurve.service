@@ -1,0 +1,28 @@
+# Heizkurven-Assistent: lernt aus der Home-Assistant-Historie (Außentemperatur,
+# Raumtemperatur der Raumregelung, Vorlaufsoll, Gas) und der Wetterprognose,
+# welches Vorlaufsoll das Haus braucht, und schlägt Neigung D3 / Niveau D4 vor.
+# Schreibt nur, wenn der Schalter "Automatik" in HA eingeschaltet ist (Standard
+# aus). Läuft nur, wenn /etc/optolink/heizkurve.json existiert. Das HA-Token
+# bleibt root-only und wird per systemd-Credential übergeben.
+
+[Unit]
+Description=Optolink Heizkurven-Assistent (Vorschlag Neigung/Niveau, Wetterprognose)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/optolink/heizkurve.json
+
+[Service]
+Type=simple
+User=optolink
+Group=optolink
+WorkingDirectory=/opt/optolink
+Environment=PYTHONUNBUFFERED=1
+StateDirectory=optolink-heizkurve
+StateDirectoryMode=0750
+LoadCredential=ha-token:/etc/optolink/ha-token
+ExecStart=/usr/local/bin/optolink-heizkurve
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

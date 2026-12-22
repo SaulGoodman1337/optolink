@@ -20,6 +20,7 @@ Hier liegt die deutsche Betriebs- und Entwicklerdokumentation des freigegebenen 
 | [service-programs.md](service-programs.md) | Befüllungs-/Entlüftungsprogramm, Codieradresse 2F / 0x572F |
 | [raumregelung.md](raumregelung.md) | Vorlauftemperatur nach Raumtemperatur, mehrere Sensoren, Komfortband |
 | [gasalarm.md](gasalarm.md) | Therme bei CO-/Gasalarm abschalten (HA-Blueprint, Sperre, Absperrventil) |
+| [heizkurve.md](heizkurve.md) | Heizkurven-Assistent: lernt das Haus, Vorschlag Neigung/Niveau, 48-h-Wetterprognose, optionale Automatik |
 | [kamin.md](kamin.md) | Kamin: EG-Heizkörper automatisch pausieren, Obergeschoss heizt weiter (HA-Blueprints) |
 | [manuals/README.md](manuals/README.md) | Servicehandbuch-Quelle und lokaler Download-Helfer |
 
